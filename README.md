@@ -1,0 +1,60 @@
+# strata-gfx803: Strata on AMD Polaris (RX 470 / 480 / 570 / 580 / 590)
+
+Run [Strata](https://github.com/Niko1221/Strata), the hot-expert MoE inference engine, on an **AMD Radeon RX 580 8 GB**:
+a card that current ROCm refuses and that Strata does not list. Tested with **Qwen 4 35B-A3B** on a 150 USD desktop.
+
+Everything here was measured on one machine: Intel Core i5-6600 (4 cores), 16 GB DDR4-2133, Sapphire Nitro+ RX 580 8 GB
+(GDDR5, PCIe 3.0 x16), Ubuntu 26.04. Write-up: [vramcalculator.com](https://vramcalculator.com/).
+
+## Results (Qwen4-35B-A3B UD-Q2_K_XL, 64K window, int8 KV, medians of 3 fresh starts)
+
+| | Strata (this port) | llama.cpp b12974 Vulkan, same machine and file |
+|---|---|---|
+| Decode, prose prompt (engine alone, 0.8% drafts accepted) | **17.4 tok/s** | 13.7 tok/s |
+| Decode, 1K / 8K code prompt (Strata's lookup drafting) | **27.4 / 28.3 tok/s** | 13.7 / 12.2 tok/s |
+| Prefill, 8K prompt | **219 tok/s** | 187 tok/s |
+| Prefill, 1K prompt | 130 tok/s | 184 tok/s |
+| Peak VRAM / RAM in use | 7.79 GB / 14.7 GB | 8.04 GB |
+
+Correctness: on the same file and prompt token ids, greedy, Strata's first 64 tokens are identical to llama.cpp's on a
+factual prompt; on a prose prompt they match for 23 tokens, then diverge into a different, equally sensible wording
+(normal rounding divergence at ~2.7 bits per weight). Raw logs and the comparison are in `results/`.
+
+**Caveats, plainly:** UD-Q2_K_XL is not on Strata's supported list for Qwen 4, and gfx803 is not a Strata target. This
+is a community port, not an official build. Prefill on Polaris is GPU-compute bound (no matrix cores, no int8 dot
+instruction), so short prompts are slower than llama.cpp. The UD-IQ1_S results at 128K are added in `results/` when done.
+
+## What it took
+
+1. **A ROCm that accepts the card.** ROCm 7+ refuses Polaris at agent creation ("deprecated doorbell type"). The
+   runtime and rocBLAS from [Schaka/rocm-gfx803](https://github.com/Schaka/rocm-gfx803) (commit `8a28235`, read and
+   built locally, stages `rocr-clr` and `rocblas` only) restore it on ROCm 10.1.
+2. **Strata v0.2.28 built through its gfx906 (wave64) compat layer, retargeted to gfx803:** `patches/strata-v0.2.28-gfx803.patch`,
+   5 files, 39 lines:
+   - four missing CUDA-to-HIP aliases in the compat header;
+   - nvcc's implicit `cuda_runtime.h` include reproduced for HIP units (`-include cstdint -include hip/hip_runtime.h`);
+   - gfx803 joins gfx900 on the existing fallback for `v_fma_mixlo_f16`;
+   - opt-in `STRATA_ARENA_HOSTMALLOC=1`: the expert arena is allocated with `hipHostMalloc`. On gfx8 (40-bit GPU
+     address space) a registered `mmap` range gets a different GPU address and copies from it crash in the runtime.
+3. **Run settings:** `--prefill 4096` (fewer expert re-streams per prompt: 8K prefill 85 -> 219 tok/s) and
+   `STRATA_ARENA_HOSTMALLOC=1`.
+
+## Use it
+
+```sh
+scripts/01-build-rocm-gfx803.sh   # Docker image with the gfx803 runtime + rocBLAS (hours; ~70 GB of image layers)
+scripts/02-build-strata.sh        # Strata v0.2.28 + the patch, built for gfx803 inside that image
+scripts/03-prepare-model.sh UD-Q2_K_XL /path/to/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf
+scripts/04-run.sh                 # one generation with the measured settings
+```
+
+Host requirements: Linux with the in-kernel amdgpu driver (`/dev/kfd` present), Docker with its image store on a disk
+with ~100 GB free, 16 GB RAM or more, PCIe ASPM off. See Schaka's README for the card-side notes (VRAM clock at spec).
+
+## Credits
+
+- [Strata](https://github.com/Niko1221/Strata) by Niko1221 and contributors (MIT).
+- gfx803 ROCm runtime and rocBLAS patches: [Schaka/rocm-gfx803](https://github.com/Schaka/rocm-gfx803).
+- Model files: [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
+
+License: MIT (see `LICENSE`). The patch modifies Strata and stays under Strata's MIT license.

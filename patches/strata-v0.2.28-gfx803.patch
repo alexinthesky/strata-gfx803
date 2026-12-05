@@ -1,0 +1,130 @@
+From 605ddb3d02246d03fb5b3be11aa351a607cf7f11 Mon Sep 17 00:00:00 2001
+From: VRAMCalculator <noreply@vramcalculator.com>
+Date: Sat, 5 Dec 2026 19:30:07 +0000
+Subject: [PATCH] HIP: build and run on gfx803 (Polaris: RX
+ 470/480/570/580/590) through the gfx906 compat layer
+
+- hip_compat: alias cudaErrorInvalidValue, cudaDeviceGetPCIBusId, cudaDeviceGetP2PAttribute and
+  cudaDevP2PAttrNativeAtomicSupported (used by peer_experts.cpp and gdn_chunk.cu).
+- cmake (gfx906 compat): include cstdint and hip/hip_runtime.h in every HIP unit, as nvcc does with
+  cuda_runtime.h; several kernel headers use uint8_t and __forceinline__ before their own includes.
+- prefill/kernels.cu: gfx803 takes the existing gfx900 path for v_fma_mixlo_f16 (Polaris has no v_fma_mix).
+- PinnedArena: opt-in STRATA_ARENA_HOSTMALLOC=1 allocates the expert arena with cudaHostAlloc. On gfx8
+  (40-bit GPU VA) a registered mmap range gets a different GPU address and copies from it crash in the
+  runtime; hipHostMalloc memory shares one address with the GPU and copies by DMA.
+
+Tested on an RX 580 8 GB with ROCm 10.1 plus the gfx803 runtime patches of github.com/Schaka/rocm-gfx803:
+Qwen4-35B-A3B UD-Q2_K_XL, 64 of 64 greedy tokens identical to llama.cpp on a factual prompt.
+---
+ engine/cmake/backends/hip.cmake               |  3 ++
+ engine/include/strata/core/pinned.hpp         |  1 +
+ .../strata/platform/hip_compat/strata_hip.h   |  4 +++
+ engine/src/core/pinned.cu                     | 30 +++++++++++++++++++
+ engine/src/prefill/kernels.cu                 |  2 +-
+ 5 files changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/engine/cmake/backends/hip.cmake b/engine/cmake/backends/hip.cmake
+index d3c0ca0..db5cd2c 100644
+--- a/engine/cmake/backends/hip.cmake
++++ b/engine/cmake/backends/hip.cmake
+@@ -20,6 +20,9 @@ macro(strata_hip_gfx906_toolchain)
+   set(CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/include/strata/platform/hip_compat)
+   include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/include/strata/platform/hip_compat)
+   add_compile_definitions(STRATA_HIP_GFX906=1)
++  # nvcc includes cuda_runtime.h in every CUDA translation unit; clang's HIP mode does not, and several kernel headers
++  # use uint8_t / __forceinline__ before their own includes. Reproduce nvcc's implicit include for the compat build.
++  add_compile_options($<$<COMPILE_LANGUAGE:HIP>:SHELL:-include cstdint> $<$<COMPILE_LANGUAGE:HIP>:SHELL:-include hip/hip_runtime.h>)
+   message(STATUS "Strata: HIP (gfx906 compat) enabled, arch ${CMAKE_HIP_ARCHITECTURES}")
+   set(_strata_gpu_runtime_target CUDA::cudart)
+   set(_strata_gpu_blas_target CUDA::cublas)
+diff --git a/engine/include/strata/core/pinned.hpp b/engine/include/strata/core/pinned.hpp
+index 6422dad..e178f6a 100644
+--- a/engine/include/strata/core/pinned.hpp
++++ b/engine/include/strata/core/pinned.hpp
+@@ -90,6 +90,7 @@ struct PinnedArena {
+     PinnedArena(uint64_t bytes, ByNeed, const std::vector<std::pair<uint64_t, uint64_t>>& ranges,
+                 uint64_t max_pinned_bytes = 0, const std::string& shared_file = {}, uint64_t shared_pack_hash = 0);
+     bool by_need = false;
++    bool hostalloc_arena = false;   // gfx803: the arena is hipHostMalloc memory (STRATA_ARENA_HOSTMALLOC=1), freed with cudaFreeHost
+     std::vector<std::pair<uint64_t, uint64_t>> pin_ranges;    ///< registered (offset, length), sorted by offset, page-rounded
+     std::vector<std::pair<uint64_t, uint64_t>> locked_ranges; ///< the holes locked resident (offset, length)
+     /// #285: reserve only; the caller registers the slices with register_slices(), on a thread, while its readers
+diff --git a/engine/include/strata/platform/hip_compat/strata_hip.h b/engine/include/strata/platform/hip_compat/strata_hip.h
+index ee9b225..5dddd88 100644
+--- a/engine/include/strata/platform/hip_compat/strata_hip.h
++++ b/engine/include/strata/platform/hip_compat/strata_hip.h
+@@ -30,6 +30,10 @@
+ #define cudaErrorMemoryAllocation hipErrorOutOfMemory
+ #define cudaErrorStreamCaptureUnsupported hipErrorStreamCaptureUnsupported
+ #define cudaErrorPeerAccessAlreadyEnabled hipErrorPeerAccessAlreadyEnabled
++#define cudaErrorInvalidValue hipErrorInvalidValue
++#define cudaDeviceGetPCIBusId hipDeviceGetPCIBusId
++#define cudaDeviceGetP2PAttribute hipDeviceGetP2PAttribute
++#define cudaDevP2PAttrNativeAtomicSupported hipDevP2PAttrNativeAtomicSupported
+ #define cudaStream_t hipStream_t
+ #define cudaEvent_t hipEvent_t
+ #define cudaGraph_t hipGraph_t
+diff --git a/engine/src/core/pinned.cu b/engine/src/core/pinned.cu
+index d306d55..4ca2f81 100644
+--- a/engine/src/core/pinned.cu
++++ b/engine/src/core/pinned.cu
+@@ -1031,6 +1031,31 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
+                          uint64_t max_pinned_bytes, const std::string& shared_file,
+                          uint64_t shared_pack_hash) : capacity(bytes) {
+     if (bytes == 0) return;
++#if defined(STRATA_HIP_GFX906)
++    // gfx803 (40-bit GPU VA): memory mapped by the process and then cudaHostRegister'ed gets a different GPU-side
++    // address, and the runtime crashes copying from it (by either address). Memory the runtime allocates itself sits
++    // low enough to share one address with the GPU and copies by DMA (5.5 GB/s measured in 1.25 MiB copies).
++    // Opt-in: STRATA_ARENA_HOSTMALLOC=1. On failure the arena falls back to the paths below.
++    if (shared_file.empty()) {
++        const char* hm = std::getenv("STRATA_ARENA_HOSTMALLOC");
++        if (hm != nullptr && hm[0] == '1') {
++            void* hp = nullptr;
++            if (cudaHostAlloc(&hp, (size_t) bytes, cudaHostAllocPortable | cudaHostAllocMapped) == cudaSuccess && hp != nullptr) {
++                base = hp;
++                backing = PageBacking::NormalPages;
++                mapping_base = nullptr;
++                mapping_bytes = 0;
++                registered_bytes = bytes;
++                slice_bytes = 0;
++                hostalloc_arena = true;
++                note = "hipHostMalloc arena (STRATA_ARENA_HOSTMALLOC=1, gfx803 DMA path); " + note;
++                return;
++            }
++            (void) cudaGetLastError();
++            note = "hipHostMalloc arena refused, mmap arena instead; " + note;
++        }
++    }
++#endif
+     base = reserve(bytes, backing, note, shared_file, shared_pack_hash, mapping_base, mapping_bytes,
+                       /*numa_placeable=*/true);
+     if (!shared_file.empty() && base != nullptr && mapping_base != nullptr)
+@@ -1323,6 +1348,11 @@ void PinnedArena::register_slices(std::atomic<int>& ready) {
+ }
+ 
+ PinnedArena::~PinnedArena() {
++    if (base && hostalloc_arena) {
++        (void) cudaFreeHost(base);
++        base = nullptr;
++        return;
++    }
+     if (base && by_need) {
+         for (const auto& r : locked_ranges) strata::platform::unlock_resident((uint8_t*) base + r.first, r.second);
+         for (const auto& r : pin_ranges) pin_unregister((uint8_t*) base + r.first);
+diff --git a/engine/src/prefill/kernels.cu b/engine/src/prefill/kernels.cu
+index 501a59a..f22826a 100644
+--- a/engine/src/prefill/kernels.cu
++++ b/engine/src/prefill/kernels.cu
+@@ -1868,7 +1868,7 @@ __global__ void __launch_bounds__(S) gdn_out_norm_loop_kernel(const float* __res
+         } else {
+             // STRATA_GDN_NOY=1: nothing reads the FP32 result (403 MB per 16K chunk).  The FP16 value is what the
+             // compiler makes of hf(v) next to the store: v_fma_mixlo_f16, the product rounded to FP16 once
+-#if defined(__gfx900__)
++#if defined(__gfx900__) || defined(__gfx803__)   // gfx803 (Polaris) has no v_fma_mix either
+             // gfx900 has no v_fma_mix (gfx906+): the FP32 product rounded to FP16, which may differ in the last bit
+             y16[o16] = hf(bp * sg);
+ #else
+-- 
+2.53.0
+

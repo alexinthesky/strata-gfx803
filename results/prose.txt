@@ -1,0 +1,5 @@
+RESULT prose1k_draft rc=0 | speculation 255 rounds of 4, drafts accepted 2 of 255 (0.008), 1.01 tokens per round decode 256 tokens in 14717.2 ms -> 17.39 tok/s prefill 999 tokens in 7571.4 ms -> 131.94 tok/s (time to first token 15285.4 ms) 
+RESULT prose8k_draft rc=0 | speculation 200 rounds of 4, drafts accepted 57 of 202 (0.282), 1.28 tokens per round decode 256 tokens in 12735.3 ms -> 20.10 tok/s prefill 7999 tokens in 36986.7 ms -> 216.27 tok/s (time to first token 44731.4 ms) 
+RESULT prose8k_nodraft rc=0 | speculation 200 rounds of 4, drafts accepted 57 of 202 (0.282), 1.28 tokens per round decode 256 tokens in 12747.5 ms -> 20.08 tok/s prefill 7999 tokens in 36962.7 ms -> 216.41 tok/s (time to first token 45115.5 ms) 
+RESULT code8k_nodraft rc=0 | speculation 115 rounds of 4, drafts accepted 141 of 205 (0.688), 2.23 tokens per round decode 256 tokens in 9018.0 ms -> 28.39 tok/s prefill 7999 tokens in 36425.8 ms -> 219.60 tok/s (time to first token 44241.6 ms) 
+PROSE_DONE
