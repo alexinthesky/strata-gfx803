@@ -16,13 +16,18 @@ Everything here was measured on one machine: Intel Core i5-6600 (4 cores), 16 GB
 | Prefill, 1K prompt | 130 tok/s | 184 tok/s |
 | Peak VRAM / RAM in use | 7.79 GB / 14.7 GB | 8.04 GB |
 
+With a **128K window** (same file, single runs): decode 16.1 tok/s on prose (engine alone), 25.4 / 27.4 tok/s on 1K / 8K
+code prompts, prefill 135 / 219 tok/s, expert cache 2,494 slots (3.01 GiB), VRAM peak 7.81 GB. On this machine llama.cpp
+reached 128K only with UD-IQ1_S; with Strata the better Q2_K_XL holds a 128K window.
+
 Correctness: on the same file and prompt token ids, greedy, Strata's first 64 tokens are identical to llama.cpp's on a
 factual prompt; on a prose prompt they match for 23 tokens, then diverge into a different, equally sensible wording
 (normal rounding divergence at ~2.7 bits per weight). Raw logs and the comparison are in `results/`.
 
 **Caveats, plainly:** UD-Q2_K_XL is not on Strata's supported list for Qwen 4, and gfx803 is not a Strata target. This
 is a community port, not an official build. Prefill on Polaris is GPU-compute bound (no matrix cores, no int8 dot
-instruction), so short prompts are slower than llama.cpp. The UD-IQ1_S results at 128K are added in `results/` when done.
+instruction), so short prompts are slower than llama.cpp. UD-IQ1_S does not run on Strata on any GPU (no GPU kernels for
+IQ1_S / IQ2_XXS experts in this engine).
 
 ## What it took
 
@@ -30,7 +35,7 @@ instruction), so short prompts are slower than llama.cpp. The UD-IQ1_S results a
    runtime and rocBLAS from [Schaka/rocm-gfx803](https://github.com/Schaka/rocm-gfx803) (commit `8a28235`, read and
    built locally, stages `rocr-clr` and `rocblas` only) restore it on ROCm 10.1.
 2. **Strata v0.2.28 built through its gfx906 (wave64) compat layer, retargeted to gfx803:** `patches/strata-v0.2.28-gfx803.patch`,
-   5 files, 39 lines:
+   5 files, 39 lines (a clean build from the patch alone, no extra flags, is checked in `results/clean-build-check.txt`):
    - four missing CUDA-to-HIP aliases in the compat header;
    - nvcc's implicit `cuda_runtime.h` include reproduced for HIP units (`-include cstdint -include hip/hip_runtime.h`);
    - gfx803 joins gfx900 on the existing fallback for `v_fma_mixlo_f16`;

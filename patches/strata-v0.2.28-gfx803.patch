@@ -1,4 +1,4 @@
-From 605ddb3d02246d03fb5b3be11aa351a607cf7f11 Mon Sep 17 00:00:00 2001
+From 446e4756893efccfaa5b6719f3ceb44eb65df50c Mon Sep 17 00:00:00 2001
 From: VRAMCalculator <noreply@vramcalculator.com>
 Date: Sat, 5 Dec 2026 19:30:07 +0000
 Subject: [PATCH] HIP: build and run on gfx803 (Polaris: RX
@@ -24,7 +24,7 @@ Qwen4-35B-A3B UD-Q2_K_XL, 64 of 64 greedy tokens identical to llama.cpp on a fac
  5 files changed, 39 insertions(+), 1 deletion(-)
 
 diff --git a/engine/cmake/backends/hip.cmake b/engine/cmake/backends/hip.cmake
-index d3c0ca0..db5cd2c 100644
+index d3c0ca0..6812c04 100644
 --- a/engine/cmake/backends/hip.cmake
 +++ b/engine/cmake/backends/hip.cmake
 @@ -20,6 +20,9 @@ macro(strata_hip_gfx906_toolchain)
@@ -33,7 +33,7 @@ index d3c0ca0..db5cd2c 100644
    add_compile_definitions(STRATA_HIP_GFX906=1)
 +  # nvcc includes cuda_runtime.h in every CUDA translation unit; clang's HIP mode does not, and several kernel headers
 +  # use uint8_t / __forceinline__ before their own includes. Reproduce nvcc's implicit include for the compat build.
-+  add_compile_options($<$<COMPILE_LANGUAGE:HIP>:SHELL:-include cstdint> $<$<COMPILE_LANGUAGE:HIP>:SHELL:-include hip/hip_runtime.h>)
++  string(APPEND CMAKE_HIP_FLAGS " -include cstdint -include hip/hip_runtime.h")
    message(STATUS "Strata: HIP (gfx906 compat) enabled, arch ${CMAKE_HIP_ARCHITECTURES}")
    set(_strata_gpu_runtime_target CUDA::cudart)
    set(_strata_gpu_blas_target CUDA::cublas)
