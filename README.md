@@ -6,6 +6,15 @@ a card that current ROCm refuses and that Strata does not list. Tested with **Qw
 Everything here was measured on one machine: Intel Core i5-6600 (4 cores), 16 GB DDR4-2133, Sapphire Nitro+ RX 580 8 GB
 (GDDR5, PCIe 3.0 x16), Ubuntu 26.04. Write-up: [vramcalculator.com](https://vramcalculator.com/).
 
+## Headline: an officially supported quant, UD-IQ3_XXS, runs correctly
+
+Qwen4-35B-A3B **UD-IQ3_XXS** (on Strata's supported Qwen 4 list), 64K window, int8 KV, medians of 3 fresh starts:
+decode **17.3 tok/s on prose** (engine alone, 2.4% drafts accepted), 14.5 / 20.1 tok/s on 1K / 8K code prompts, prefill
+127 / 218 tok/s. **Greedy tokens on the same file and prompt ids: 64 of 64 identical to llama.cpp.** It needs
+`STRATA_ARENA_PIN_GIB=none` (the 13.2 GiB arena is above the driver's 13.25 GiB pinned cap per process once Strata's
+own buffers are added) and uses 15.3 of 15.4 GB of RAM, so runs vary with memory pressure (code decode 14 to 22 tok/s
+across starts). Files: `results/iq3_xxs/`.
+
 ## Results (Qwen4-35B-A3B UD-Q2_K_XL, 64K window, int8 KV, medians of 3 fresh starts)
 
 | | Strata (this port) | llama.cpp b12974 Vulkan, same machine and file |
@@ -24,7 +33,7 @@ Correctness: on the same file and prompt token ids, greedy, Strata's first 64 to
 factual prompt; on a prose prompt they match for 23 tokens, then diverge into a different, equally sensible wording
 (normal rounding divergence at ~2.7 bits per weight). Raw logs and the comparison are in `results/`.
 
-**Caveats, plainly:** UD-Q2_K_XL is not on Strata's supported list for Qwen 4, and gfx803 is not a Strata target. This
+**Caveats, plainly:** gfx803 is not a Strata target, and UD-Q2_K_XL (used for the comparison table) is not on Strata's supported list for Qwen 4 (UD-IQ3_XXS above is). This
 is a community port, not an official build. Prefill on Polaris is GPU-compute bound (no matrix cores, no int8 dot
 instruction), so short prompts are slower than llama.cpp. UD-IQ1_S does not run on Strata on any GPU (no GPU kernels for
 IQ1_S / IQ2_XXS experts in this engine).
@@ -41,8 +50,8 @@ IQ1_S / IQ2_XXS experts in this engine).
    - gfx803 joins gfx900 on the existing fallback for `v_fma_mixlo_f16`;
    - opt-in `STRATA_ARENA_HOSTMALLOC=1`: the expert arena is allocated with `hipHostMalloc`. On gfx8 (40-bit GPU
      address space) a registered `mmap` range gets a different GPU address and copies from it crash in the runtime.
-3. **Run settings:** `--prefill 4096` (fewer expert re-streams per prompt: 8K prefill 85 -> 219 tok/s) and
-   `STRATA_ARENA_HOSTMALLOC=1`.
+3. **Run settings:** `--prefill 4096` (fewer expert re-streams per prompt: 8K prefill 85 -> 219 tok/s), and either
+   `STRATA_ARENA_HOSTMALLOC=1` (arena up to ~13 GiB) or `STRATA_ARENA_PIN_GIB=none` (any size, same speed on this card).
 
 ## Use it
 

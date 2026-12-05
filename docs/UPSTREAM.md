@@ -67,7 +67,10 @@ What I did (reproduced locally, RX 580 8 GB, i5-6600, 16 GB DDR4-2133, Ubuntu 26
   an `mmap` range registered with `hipHostRegister` gets a different GPU address, and `hipMemcpy` from it segfaults
   (by host or device pointer; standalone repro available); `hipHostMalloc` memory shares one address and copies by
   DMA at 5.5 GB/s in 1.25 MiB copies. Without (2), `STRATA_ARENA_PIN_GIB=none` also runs.
-- Qwen4-35B-A3B UD-Q2_K_XL (not on your supported list, I know), 64K, `--kv int8 --prefill 4096 --spec 2`,
+- Qwen4-35B-A3B **UD-IQ3_XXS (on your supported list)**, 64K, `--kv int8 --prefill 4096 --spec 2`, `STRATA_ARENA_PIN_GIB=none`:
+  decode 17.3 tok/s on prose, prefill 218 tok/s at 8K; **greedy tokens vs llama.cpp on the same file and ids: 64/64
+  identical**. RAM in use 15.3 of 15.4 GB (16 GB box).
+- Also UD-Q2_K_XL (not on your list), 64K, `--kv int8 --prefill 4096 --spec 2`,
   expert cache auto (3,105 slots): decode 17.4 tok/s on prose (0.8% drafts accepted), 27-28 tok/s on code with
   lookup drafting; prefill 219 tok/s at 8K. llama.cpp b12974 Vulkan on the same box and file: 13.7 / 12.2 and 187.
   Greedy tokens vs llama.cpp on the same ids: 64/64 identical on a factual prompt.
