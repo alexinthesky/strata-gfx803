@@ -1,0 +1,5 @@
+strata-verify-1 tokens 64 first diff at 5 DIFF
+strata-verify-2 tokens 64 first diff at 5 DIFF
+strata-1 tokens 64 first diff at 64 equal
+strata-2 tokens 64 first diff at 64 equal
+DET_DONE

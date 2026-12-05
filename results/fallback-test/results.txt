@@ -1,0 +1,8 @@
+NINJA_EXIT 0
+RESULT iq3_hostmalloc [STRATA_ARENA_HOSTMALLOC=1] rc=0 | hipHostMalloc arena refused (STRATA_ARENA_HOSTMALLOC=1, over the driver's pinned limit?): mmap arena, NOT registered with the GPU driver (gfx803) | NOT registered with the GPU driver (gfx803) | decode 64 tokens in 3466.5 ms -> 18.46 tok/s
+RESULT q2_hostmalloc [STRATA_ARENA_HOSTMALLOC=1] rc=0 | hipHostMalloc arena (STRATA_ARENA_HOSTMALLOC=1, gfx803 DMA path) |  | decode 64 tokens in 2903.1 ms -> 22.05 tok/s
+RESULT q2_pin_none [STRATA_ARENA_PIN_GIB=none] rc=0 |  | NOT registered with the GPU driver (integrated GPU, UMA mode | decode 64 tokens in 2816.4 ms -> 22.72 tok/s
+iq3 output SAME as reference
+q2 hostmalloc output SAME as reference
+q2 pin_none output SAME as reference
+FIXTEST_DONE

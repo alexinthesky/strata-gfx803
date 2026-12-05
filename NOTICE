@@ -1,0 +1,8 @@
+strata-gfx803
+Copyright (c) 2026 VRAMCalculator.com (https://vramcalculator.com/)
+
+Scripts: MIT License (LICENSE). Results and documentation: CC BY 4.0 (LICENSE-CC-BY-4.0.md).
+The patch in patches/ modifies Strata (https://github.com/Niko1221/Strata) and is under Strata's license.
+
+If you use this port, its results or its findings (the gfx8 registered-memory address issue, the arena settings),
+please credit "VRAMCalculator.com" with a link to https://vramcalculator.com/.

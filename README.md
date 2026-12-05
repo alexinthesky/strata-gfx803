@@ -33,6 +33,12 @@ Correctness: on the same file and prompt token ids, greedy, Strata's first 64 to
 factual prompt; on a prose prompt they match for 23 tokens, then diverge into a different, equally sensible wording
 (normal rounding divergence at ~2.7 bits per weight). Raw logs and the comparison are in `results/`.
 
+Strata drafts tokens and checks the guesses in batches, and it picks the batch sizes at run time. Batched checks round
+slightly differently from one token at a time, so with drafting on the exact tokens are not reproducible from build to
+build: a clean rebuild from the patch alone matched llama.cpp's 64 tokens with `STRATA_ARENA_HOSTMALLOC=1`, but with
+`STRATA_ARENA_PIN_GIB=none` it diverged at token 5 into an equally correct answer (the same capitals in a different
+order: Germany before Spain, then Portugal and Greece). Both builds were repeatable run to run. `results/determinism/`.
+
 **Caveats, plainly:** gfx803 is not a Strata target, and UD-Q2_K_XL (used for the comparison table) is not on Strata's supported list for Qwen 4 (UD-IQ3_XXS above is). This
 is a community port, not an official build. Prefill on Polaris is GPU-compute bound (no matrix cores, no int8 dot
 instruction), so short prompts are slower than llama.cpp. UD-IQ1_S does not run on Strata on any GPU (no GPU kernels for
@@ -44,14 +50,18 @@ IQ1_S / IQ2_XXS experts in this engine).
    runtime and rocBLAS from [Schaka/rocm-gfx803](https://github.com/Schaka/rocm-gfx803) (commit `8a28235`, read and
    built locally, stages `rocr-clr` and `rocblas` only) restore it on ROCm 10.1.
 2. **Strata v0.2.28 built through its gfx906 (wave64) compat layer, retargeted to gfx803:** `patches/strata-v0.2.28-gfx803.patch`,
-   5 files, 39 lines (a clean build from the patch alone, no extra flags, is checked in `results/clean-build-check.txt`):
+   5 files, 48 lines added and 3 removed (a clean build from the patch alone on a fresh v0.2.28 checkout, no extra flags,
+   is checked in `results/clean-build-check.txt`):
    - four missing CUDA-to-HIP aliases in the compat header;
    - nvcc's implicit `cuda_runtime.h` include reproduced for HIP units (`-include cstdint -include hip/hip_runtime.h`);
    - gfx803 joins gfx900 on the existing fallback for `v_fma_mixlo_f16`;
    - opt-in `STRATA_ARENA_HOSTMALLOC=1`: the expert arena is allocated with `hipHostMalloc`. On gfx8 (40-bit GPU
-     address space) a registered `mmap` range gets a different GPU address and copies from it crash in the runtime.
+     address space) a registered `mmap` range gets a different GPU address and copies from it crash in the runtime. Standalone repro: `repro/regtest.hip`.
+     If the driver refuses the allocation (about 13.25 GiB per process on this box, `repro/hmlimit.hip`), the arena
+     falls back to an unregistered mmap arena instead of the registered one that would crash (`results/fallback-test/`).
 3. **Run settings:** `--prefill 4096` (fewer expert re-streams per prompt: 8K prefill 85 -> 219 tok/s), and either
-   `STRATA_ARENA_HOSTMALLOC=1` (arena up to ~13 GiB) or `STRATA_ARENA_PIN_GIB=none` (any size, same speed on this card).
+   `STRATA_ARENA_PIN_GIB=none` (any size; what the measured runs used) or `STRATA_ARENA_HOSTMALLOC=1` (DMA copies, same
+   speed on this card; arenas above the pinned limit fall back to the unregistered arena by themselves).
 
 ## Use it
 
@@ -74,4 +84,11 @@ with ~100 GB free, 16 GB RAM or more, PCIe ASPM off. See Schaka's README for the
 - Earlier attempt: minkiboo's draft [PR #2765](https://github.com/Niko1221/Strata/pull/2765) ran Strata's Qwen 3.6
   engine on an RX 580 in October 2026 (2K context; streamed expert batches hit GPU memory faults).
 
-License: MIT (see `LICENSE`). The patch modifies Strata and stays under Strata's MIT license.
+## License
+
+- Scripts (`scripts/`): MIT, see `LICENSE`.
+- Results and documentation (`results/`, `docs/`, this README's text): CC BY 4.0, see `LICENSE-CC-BY-4.0.md`. Credit
+  "VRAMCalculator.com" with a link to https://vramcalculator.com/.
+- The patch (`patches/`) modifies Strata and stays under Strata's license.
+
+Copyright (c) 2026 VRAMCalculator.com. See `NOTICE`.

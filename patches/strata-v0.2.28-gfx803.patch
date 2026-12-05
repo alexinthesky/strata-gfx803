@@ -1,6 +1,6 @@
-From 446e4756893efccfaa5b6719f3ceb44eb65df50c Mon Sep 17 00:00:00 2001
+From c4fb44036a9d9f978cd7af77ef43d63acc1cf33c Mon Sep 17 00:00:00 2001
 From: VRAMCalculator <admin@vramcalculator.com>
-Date: Sat, 5 Dec 2026 19:30:07 +0000
+Date: Sat, 5 Dec 2026 23:03:31 +0000
 Subject: [PATCH] HIP: build and run on gfx803 (Polaris: RX
  470/480/570/580/590) through the gfx906 compat layer
 
@@ -12,16 +12,19 @@ Subject: [PATCH] HIP: build and run on gfx803 (Polaris: RX
 - PinnedArena: opt-in STRATA_ARENA_HOSTMALLOC=1 allocates the expert arena with cudaHostAlloc. On gfx8
   (40-bit GPU VA) a registered mmap range gets a different GPU address and copies from it crash in the
   runtime; hipHostMalloc memory shares one address with the GPU and copies by DMA.
+  If the driver refuses the allocation (its pinned limit is ~13.25 GiB per process here), the arena falls
+  back to an mmap arena that is not registered, as with STRATA_ARENA_PIN_GIB=none.
 
 Tested on an RX 580 8 GB with ROCm 10.1 plus the gfx803 runtime patches of github.com/Schaka/rocm-gfx803:
-Qwen4-35B-A3B UD-Q2_K_XL, 64 of 64 greedy tokens identical to llama.cpp on a factual prompt.
+Qwen4-35B-A3B UD-Q2_K_XL and UD-IQ3_XXS, 64 of 64 greedy tokens identical to llama.cpp on a factual
+prompt, with STRATA_ARENA_HOSTMALLOC=1 (UD-IQ3_XXS through the fallback) and with STRATA_ARENA_PIN_GIB=none.
 ---
  engine/cmake/backends/hip.cmake               |  3 ++
  engine/include/strata/core/pinned.hpp         |  1 +
- .../strata/platform/hip_compat/strata_hip.h   |  4 +++
- engine/src/core/pinned.cu                     | 30 +++++++++++++++++++
+ .../strata/platform/hip_compat/strata_hip.h   |  4 ++
+ engine/src/core/pinned.cu                     | 41 ++++++++++++++++++-
  engine/src/prefill/kernels.cu                 |  2 +-
- 5 files changed, 39 insertions(+), 1 deletion(-)
+ 5 files changed, 48 insertions(+), 3 deletions(-)
 
 diff --git a/engine/cmake/backends/hip.cmake b/engine/cmake/backends/hip.cmake
 index d3c0ca0..6812c04 100644
@@ -65,18 +68,21 @@ index ee9b225..5dddd88 100644
  #define cudaEvent_t hipEvent_t
  #define cudaGraph_t hipGraph_t
 diff --git a/engine/src/core/pinned.cu b/engine/src/core/pinned.cu
-index d306d55..4ca2f81 100644
+index d306d55..3f418a3 100644
 --- a/engine/src/core/pinned.cu
 +++ b/engine/src/core/pinned.cu
-@@ -1031,6 +1031,31 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
+@@ -1031,6 +1031,34 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
                           uint64_t max_pinned_bytes, const std::string& shared_file,
                           uint64_t shared_pack_hash) : capacity(bytes) {
      if (bytes == 0) return;
++    bool hostalloc_refused = false;   // gfx803: STRATA_ARENA_HOSTMALLOC=1 asked for, the driver refused it
 +#if defined(STRATA_HIP_GFX906)
 +    // gfx803 (40-bit GPU VA): memory mapped by the process and then cudaHostRegister'ed gets a different GPU-side
 +    // address, and the runtime crashes copying from it (by either address). Memory the runtime allocates itself sits
 +    // low enough to share one address with the GPU and copies by DMA (5.5 GB/s measured in 1.25 MiB copies).
-+    // Opt-in: STRATA_ARENA_HOSTMALLOC=1. On failure the arena falls back to the paths below.
++    // Opt-in: STRATA_ARENA_HOSTMALLOC=1. If the driver refuses (its pinned limit per process is ~13.25 GiB on the
++    // tested RX 580), the arena falls back to an mmap arena that is NOT registered, as with STRATA_ARENA_PIN_GIB=none:
++    // registering it would crash on gfx8.
 +    if (shared_file.empty()) {
 +        const char* hm = std::getenv("STRATA_ARENA_HOSTMALLOC");
 +        if (hm != nullptr && hm[0] == '1') {
@@ -93,14 +99,36 @@ index d306d55..4ca2f81 100644
 +                return;
 +            }
 +            (void) cudaGetLastError();
-+            note = "hipHostMalloc arena refused, mmap arena instead; " + note;
++            hostalloc_refused = true;   // reserve() below rewrites note: the reason is added in the no-register branch
 +        }
 +    }
 +#endif
      base = reserve(bytes, backing, note, shared_file, shared_pack_hash, mapping_base, mapping_bytes,
                        /*numa_placeable=*/true);
      if (!shared_file.empty() && base != nullptr && mapping_base != nullptr)
-@@ -1323,6 +1348,11 @@ void PinnedArena::register_slices(std::atomic<int>& ready) {
+@@ -1053,7 +1081,7 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
+ #endif
+     // Register with CUDA BEFORE any page is touched: cudaHostRegister pins what is resident now, and a region
+     // that has already been faulted in page by page is far more expensive to register and may fail outright.
+-    if (base && arena_no_register()) {
++    if (base && (arena_no_register() || hostalloc_refused)) {
+         // 153-igpu (UMA mode): nothing is registered; the whole arena stays resident through the working-set lock instead
+         slice_bytes = 1;   // "sliced" with no slice registered: the destructor unlocks from offset registered_bytes (0)
+         const char* env = std::getenv("STRATA_ARENA_LOCK");
+@@ -1081,7 +1109,11 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
+             note = "arena lock disabled (STRATA_ARENA_LOCK=0); " + note;
+         }
+ #endif
+-        note = "NOT registered with the GPU driver (integrated GPU, UMA mode; STRATA_ARENA_PIN_GIB=0 registers it); " + note;
++        if (hostalloc_refused)
++            note = "hipHostMalloc arena refused (STRATA_ARENA_HOSTMALLOC=1, over the driver's pinned limit?): mmap arena, NOT "
++                   "registered with the GPU driver (gfx803); " + note;
++        else
++            note = "NOT registered with the GPU driver (integrated GPU, UMA mode; STRATA_ARENA_PIN_GIB=0 registers it); " + note;
+         return;
+     }
+     if (base) {
+@@ -1323,6 +1355,11 @@ void PinnedArena::register_slices(std::atomic<int>& ready) {
  }
  
  PinnedArena::~PinnedArena() {
