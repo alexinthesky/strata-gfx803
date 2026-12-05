@@ -22,7 +22,7 @@ nvcc includes `cuda_runtime.h` implicitly, clang's HIP mode does not), and `cuda
 (`gdn_chunk.cu`, `peer_experts.cpp`). After the change the compat build compiles and links.
 
 ## Related discussion
-none
+None for these build errors. The gfx803 target itself: draft PR #2765 and issue #2768 (minkiboo, October 2026).
 
 ## Approach
 Four aliases in `hip_compat/strata_hip.h`, next to the existing ones. In `strata_hip_gfx906_toolchain()`,
@@ -55,17 +55,19 @@ Compile-level only. No kernel or default-path change.
 
 ## Issue body
 
-Problem: Polaris cards (gfx803, wave64, 8 GB) are refused by current ROCm and not a Strata target, yet they are still
-common in mining-era and budget PCs. I ran Strata on one and would like to know whether you want this upstream.
+Problem: Polaris cards (gfx803, wave64, 8 GB) are refused by Ubuntu's ROCm 7.1 runtime and not a Strata target, yet they are still
+common in mining-era and budget PCs. I ran Strata on one and would like to know whether you want this upstream. This follows minkiboo's draft PR #2765 /
+issue #2768 (Qwen 3.6 at a 2K context, streamed expert batches faulting); you wrote there that you have no RX 580 to
+test on, so the measurements below are from mine. The faults in #2765 may be the address issue described in (2).
 
 What I did (reproduced locally, RX 580 8 GB, i5-6600, 16 GB DDR4-2133, Ubuntu 26.04, kernel amdgpu):
-- ROCm 10.1 with the gfx803 runtime and rocBLAS patches of github.com/Schaka/rocm-gfx803 (ROCm 7+ refuses Polaris
-  at agent creation: "deprecated doorbell type").
+- ROCm 10.1 with the gfx803 runtime and rocBLAS patches of github.com/Schaka/rocm-gfx803 (Ubuntu's ROCm 7.1 runtime
+  refuses the card at agent creation: "deprecated doorbell type").
 - Strata v0.2.28, the gfx906 compat build retargeted with `-DCMAKE_HIP_ARCHITECTURES=gfx803`, plus PR 1 and two
   changes: (1) gfx803 joins gfx900 on the existing `v_fma_mixlo_f16` fallback in `prefill/kernels.cu`; (2) opt-in
   `STRATA_ARENA_HOSTMALLOC=1` allocates the expert arena with `cudaHostAlloc`. Reason for (2): on gfx8 (40-bit GPU VA)
   an `mmap` range registered with `hipHostRegister` gets a different GPU address, and `hipMemcpy` from it segfaults
-  (by host or device pointer; standalone repro available); `hipHostMalloc` memory shares one address and copies by
+  (by host or device pointer); `hipHostMalloc` memory shares one address and copies by
   DMA at 5.5 GB/s in 1.25 MiB copies. Without (2), `STRATA_ARENA_PIN_GIB=none` also runs.
 - Qwen4-35B-A3B **UD-IQ3_XXS (on your supported list)**, 64K, `--kv int8 --prefill 4096 --spec 2`, `STRATA_ARENA_PIN_GIB=none`:
   decode 17.3 tok/s on prose, prefill 218 tok/s at 8K; **greedy tokens vs llama.cpp on the same file and ids: 64/64

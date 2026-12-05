@@ -8,4 +8,4 @@ mkdir -p "$WORK" && cd "$WORK"
 [ -d rocm-gfx803 ] || git clone https://github.com/Schaka/rocm-gfx803.git
 cd rocm-gfx803 && git checkout -q "$SCHAKA_COMMIT"
 docker buildx bake rocblas --load --progress=plain
-docker images | grep rocblas-builder
+docker images | grep rocblas-builder || { echo "no rocblas-builder image after the bake" >&2; exit 1; }

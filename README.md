@@ -1,10 +1,10 @@
 # strata-gfx803: Strata on AMD Polaris (RX 470 / 480 / 570 / 580 / 590)
 
 Run [Strata](https://github.com/Niko1221/Strata), the hot-expert MoE inference engine, on an **AMD Radeon RX 580 8 GB**:
-a card that current ROCm refuses and that Strata does not list. Tested with **Qwen 4 35B-A3B** on a 150 USD desktop.
+a card that Ubuntu's ROCm 7.1 refuses and that Strata does not list. Tested with **Qwen 4 35B-A3B** on a 150 USD desktop.
 
 Everything here was measured on one machine: Intel Core i5-6600 (4 cores), 16 GB DDR4-2133, Sapphire Nitro+ RX 580 8 GB
-(GDDR5, PCIe 3.0 x16), Ubuntu 26.04. Write-up: [vramcalculator.com](https://vramcalculator.com/).
+(GDDR5, PCIe 3.0 x16), Ubuntu 26.04. Write-up: [Qwen 4 35B on RX 580](https://vramcalculator.com/qwen-4-35b-rx-580-8gb/).
 
 ## Headline: an officially supported quant, UD-IQ3_XXS, runs correctly
 
@@ -23,10 +23,10 @@ across starts). Files: `results/iq3_xxs/`.
 | Decode, 1K / 8K code prompt (Strata's lookup drafting) | **27.4 / 28.3 tok/s** | 13.7 / 12.2 tok/s |
 | Prefill, 8K prompt | **219 tok/s** | 187 tok/s |
 | Prefill, 1K prompt | 130 tok/s | 184 tok/s |
-| Peak VRAM / RAM in use | 7.79 GB / 14.7 GB | 8.04 GB |
+| Peak VRAM / RAM in use | 7,788 MiB / 14.7 GB | 8,036 MiB |
 
 With a **128K window** (same file, single runs): decode 16.1 tok/s on prose (engine alone), 25.4 / 27.4 tok/s on 1K / 8K
-code prompts, prefill 135 / 219 tok/s, expert cache 2,494 slots (3.01 GiB), VRAM peak 7.81 GB. On this machine llama.cpp
+code prompts, prefill 135 / 219 tok/s, expert cache 2,494 slots (3.01 GiB), VRAM peak 7,814 MiB. On this machine llama.cpp
 reached 128K only with UD-IQ1_S; with Strata the better Q2_K_XL holds a 128K window.
 
 Correctness: on the same file and prompt token ids, greedy, Strata's first 64 tokens are identical to llama.cpp's on a
@@ -40,7 +40,7 @@ IQ1_S / IQ2_XXS experts in this engine).
 
 ## What it took
 
-1. **A ROCm that accepts the card.** ROCm 7+ refuses Polaris at agent creation ("deprecated doorbell type"). The
+1. **A ROCm that accepts the card.** Ubuntu's ROCm 7.1 runtime refuses the card at agent creation ("deprecated doorbell type"). The
    runtime and rocBLAS from [Schaka/rocm-gfx803](https://github.com/Schaka/rocm-gfx803) (commit `8a28235`, read and
    built locally, stages `rocr-clr` and `rocblas` only) restore it on ROCm 10.1.
 2. **Strata v0.2.28 built through its gfx906 (wave64) compat layer, retargeted to gfx803:** `patches/strata-v0.2.28-gfx803.patch`,
@@ -56,10 +56,11 @@ IQ1_S / IQ2_XXS experts in this engine).
 ## Use it
 
 ```sh
-scripts/01-build-rocm-gfx803.sh   # Docker image with the gfx803 runtime + rocBLAS (hours; ~70 GB of image layers)
-scripts/02-build-strata.sh        # Strata v0.2.28 + the patch, built for gfx803 inside that image
-scripts/03-prepare-model.sh UD-Q2_K_XL /path/to/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf
-scripts/04-run.sh                 # one generation with the measured settings
+scripts/01-build-rocm-gfx803.sh                          # Docker image with the gfx803 runtime + rocBLAS (hours)
+MODELS=/path/to/models scripts/02-build-strata.sh         # Strata v0.2.28 + the patch, built for gfx803 in that image
+# paths below are as seen inside the container: $MODELS is mounted at /models
+scripts/03-prepare-model.sh UD-Q2_K_XL /models/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf
+scripts/04-run.sh UD-Q2_K_XL /models/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf /w/prompt.tokens   # 64K window
 ```
 
 Host requirements: Linux with the in-kernel amdgpu driver (`/dev/kfd` present), Docker with its image store on a disk
@@ -70,5 +71,7 @@ with ~100 GB free, 16 GB RAM or more, PCIe ASPM off. See Schaka's README for the
 - [Strata](https://github.com/Niko1221/Strata) by Niko1221 and contributors (MIT).
 - gfx803 ROCm runtime and rocBLAS patches: [Schaka/rocm-gfx803](https://github.com/Schaka/rocm-gfx803).
 - Model files: [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
+- Earlier attempt: minkiboo's draft [PR #2765](https://github.com/Niko1221/Strata/pull/2765) ran Strata's Qwen 3.6
+  engine on an RX 580 in October 2026 (2K context; streamed expert batches hit GPU memory faults).
 
 License: MIT (see `LICENSE`). The patch modifies Strata and stays under Strata's MIT license.

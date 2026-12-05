@@ -1,5 +1,5 @@
 From 446e4756893efccfaa5b6719f3ceb44eb65df50c Mon Sep 17 00:00:00 2001
-From: VRAMCalculator <noreply@vramcalculator.com>
+From: VRAMCalculator <admin@vramcalculator.com>
 Date: Sat, 5 Dec 2026 19:30:07 +0000
 Subject: [PATCH] HIP: build and run on gfx803 (Polaris: RX
  470/480/570/580/590) through the gfx906 compat layer
