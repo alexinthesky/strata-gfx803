@@ -78,6 +78,8 @@ What I did (reproduced locally, RX 580 8 GB, i5-6600, 16 GB DDR4-2133, Ubuntu 26
   expert cache auto (3,105 slots): decode 17.4 tok/s on prose (0.8% drafts accepted), 27-28 tok/s on code with
   lookup drafting; prefill 219 tok/s at 8K. llama.cpp b12974 Vulkan on the same box and file: 13.7 / 12.2 and 187.
   Greedy tokens vs llama.cpp on the same ids: 64/64 identical on a factual prompt.
+- Token checks are with drafting on (`--spec 2`): a clean rebuild picked other verify-window sizes and diverged at
+  token 5 into an equally correct answer (`results/determinism/` in our repo), so 64/64 holds per build, not across builds.
 - Cosmetic: with `STRATA_ARENA_PIN_GIB=none` on this discrete card the arena note reads "integrated GPU, UMA mode".
 - Not done: no kernel tuning for Polaris (prefill is GPU-compute bound there: no matrix cores, no int8 dot), no
   setup detection, `strata --help` segfaults on exit in this build (cosmetic).
