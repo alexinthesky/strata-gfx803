@@ -1,4 +1,4 @@
-# Opus rerun 6 Dec: llama.cpp (same binary and args as M-G4-q2kxl-64k-headless) on the SAME prose token ids Strata uses
+# Rerun 6 Dec 2026: llama.cpp (same binary and args as M-G4-q2kxl-64k-headless) on the SAME prose token ids Strata uses
 import json, os, subprocess, threading, time, urllib.request
 BIN = os.path.expanduser("~/llama.cpp/build-q4/bin/llama-server")
 M = "/mnt/fast/llm-models/qwen4-35b/UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf"

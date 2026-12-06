@@ -11,7 +11,7 @@ VRAM in use before each run). Strata v0.2.28 + `patches/strata-v0.2.28-gfx803.pa
 - `llama-prose.py` / `llama-prose.jsonl`: llama.cpp b12974 (Vulkan), the same flags as the 4 Dec code-prompt runs,
   3 fresh starts on the same prose token ids, first 64 output tokens kept for the token comparison. Note:
   `llama-prose.py` warmed up with 500 tokens (compared to 2,000 tokens in the 4 Dec code script), so 1K prose prefill
-  (86 tok/s) and early 1K decode still hit lazy-mmap page faults before the 8K prose run warmed up (198 to 205 tok/s
+  (86 tok/s) and early 1K decode were probably still slowed by cold lazy-mmap pages before the 8K prose run warmed up (198 to 205 tok/s
   over its first 2K tokens, 13.9 tok/s decode).
 - VRAM peaks are whole-card readings of `mem_info_vram_used` (idle base included). RAM is system-wide
   MemTotal minus MemAvailable, in MiB.

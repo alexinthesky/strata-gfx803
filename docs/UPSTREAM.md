@@ -92,12 +92,14 @@ The two binaries behave differently: without `STRATA_Q4_OPT`, a decode round wit
 (the second one a placeholder token, `generate.cpp` near the `#ifdef STRATA_Q4_OPT` window rule), so a fresh build
 decodes slower and gives different greedy tokens than a reconfigured one. Measured on gfx803 (RX 580, Qwen4-35B-A3B
 UD-Q2_K_XL):
-- 1K prose prompt: 15.8 tok/s on a fresh build (`STRATA_Q4_OPT` off, 2 of 255 drafts accepted, 1.01 tok/round) against
-  21.0 tok/s single run / 21.2 tok/s median of 3 with `STRATA_Q4_OPT=1` and `--suffix-draft 0` (0 of 0 drafts,
-  1.00 tok/round);
-- 64-token factual prompt: with `--suffix-draft 0`, the fresh build proposed 63 placeholder drafts (`0 of 63`, 16.8
-  tok/s) vs `0 of 0` (20.9 tok/s) with `STRATA_Q4_OPT=1`; with lookup drafting on, the fresh build left llama.cpp's
-  greedy tokens at token 5, while the `STRATA_Q4_OPT=1` build matched 64 of 64.
+- 1K prose prompt, lookup drafting on, single runs: 15.8 tok/s on a fresh build, 27.5 after a reconfigure. The lookup
+  drafts were also accepted far less often in the fresh build (2 of 255 against 93 of 108), which we did not trace, so
+  part of that gap is drafting. With drafting off (`--suffix-draft 0`), the fixed build decodes this prompt at 21.2 tok/s
+  (median of 3); we have no drafting-off run of the fresh build on it.
+- 64-token factual prompt, lookup drafting on: the fresh build left llama.cpp's greedy tokens at token 5, the
+  reconfigured one matched 64 of 64. With drafting off, the fresh build verified 63 placeholder rows (0 of 63
+  accepted) where the fixed one verified none (0 of 0); single 64-token speed runs on this prompt were too noisy to
+  compare (15.2 to 20.9 tok/s for the same fixed build).
 
 ## Related discussion
 None found.

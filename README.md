@@ -44,7 +44,7 @@ llama.cpp b12974 (Vulkan) on the same machine and file, `-c 65536 --n-cpu-moe 27
 | Peak RAM in use (system-wide) | 14.24 GiB | not comparable (llama.cpp maps the file: page cache counts as available) |
 
 llama.cpp's code figures are from 4 Dec 2026 (same binary, file and settings, 2,000-token warmup); its prose figures
-were measured in the same session as Strata's (with a shorter 500-token warmup in `llama-prose.py`, which left some
+were measured in the same session as Strata's (with a shorter 500-token warmup in `llama-prose.py`, which probably left some
 mmap pages cold during 1K prose prefill at 86 tok/s and early 1K decode; the following 8K prose run warmed up to
 198 to 205 tok/s over its first 2K tokens and 13.9 tok/s decode). "Engine alone" means no prompt-lookup drafting at all
 (0 of 0 drafts); the model has no drafter of its own.

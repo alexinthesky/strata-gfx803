@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opus rerun 6 Dec: v2 build (STRATA_Q4_OPT on), medians of 3, PIN_GIB=none
+# Rerun 6 Dec 2026: v2 build (STRATA_Q4_OPT on), medians of 3, PIN_GIB=none
 export LD_LIBRARY_PATH=/opt/rocm/lib
 BIN=/w/build-v2/strata
 P=/w/prompts
