@@ -43,10 +43,17 @@ None for these build errors. The gfx803 target itself: draft PR #2765 and issue 
 
 ## Validation
 **Passed:**
-- `cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_HIP_GFX906=ON -DSTRATA_NATIVE_EXPERTS=ON
-  -DSTRATA_BUILD_TESTS=OFF -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_INKLING=OFF -DSTRATA_BUILD_INKLING2=OFF
-  && ninja -C build strata`, ROCm 10.1 (clang 24), default `CMAKE_HIP_ARCHITECTURES=gfx906`, v0.2.28 + this change +
-  PR 2's one-line change: builds and links, 2,897 warnings, the same count as without the `-include` change.
+- Clean configure and build (ROCm 10.1, clang 24, default `CMAKE_HIP_ARCHITECTURES=gfx906`, v0.2.28 + this change +
+  PR 2's one-line change):
+  ```sh
+  cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DSTRATA_HIP_GFX906=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_BUILD_TESTS=OFF \
+    -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_INKLING=OFF -DSTRATA_BUILD_INKLING2=OFF \
+    -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++
+  ninja -C build strata
+  ```
+  Builds and links cleanly (`2,897` warnings, matching the earlier `-include cstdint -include hip/hip_runtime.h` build
+  that bypassed `HIP_DISABLE_WARP_SYNC_BUILTINS`).
 - With PR 2 and the gfx803 changes of the issue below, the binary runs Qwen4-35B-A3B on an RX 580 (gfx803), 64 of 64
   greedy tokens identical to llama.cpp.
 
@@ -74,8 +81,8 @@ Compile-level only. No kernel or default-path change.
 ## Problem and result
 `engine/CMakeLists.txt` includes `cmake/strata_geometry.cmake` at line 14, and only at line 106 does
 `STRATA_HIP_GFX906` set `STRATA_ENABLE_CUDA ON CACHE BOOL "" FORCE`. `strata_geometry.cmake` defines
-`STRATA_Q4_OPT=1` when `STRATA_ENABLE_CUDA AND NOT STRATA_ENABLE_HIP`. So with `-DSTRATA_HIP_GFX906=ON
--DSTRATA_GEOMETRY=q4_lite`:
+`STRATA_Q4_OPT=1` when `STRATA_ENABLE_CUDA AND NOT STRATA_ENABLE_HIP`. So with `-DSTRATA_HIP_GFX906=ON` and
+`-DSTRATA_GEOMETRY=q4_lite`:
 - a fresh first configure sees `STRATA_ENABLE_CUDA=OFF` and compiles without `STRATA_Q4_OPT` (0 occurrences in
   `build.ninja`);
 - any later reconfigure of the same build directory sees the cached `ON` and compiles with it (245 occurrences), with
@@ -84,9 +91,13 @@ Compile-level only. No kernel or default-path change.
 The two binaries behave differently: without `STRATA_Q4_OPT`, a decode round with no drafter is padded to two rows
 (the second one a placeholder token, `generate.cpp` near the `#ifdef STRATA_Q4_OPT` window rule), so a fresh build
 decodes slower and gives different greedy tokens than a reconfigured one. Measured on gfx803 (RX 580, Qwen4-35B-A3B
-UD-Q2_K_XL, 1K prose prompt, lookup drafting on, single runs): 15.8 tok/s fresh build, 27.5 after a reconfigure; on a factual
-prompt with lookup drafting on, the fresh build left llama.cpp's greedy tokens at token 5, the reconfigured one
-matched 64 of 64.
+UD-Q2_K_XL):
+- 1K prose prompt: 15.8 tok/s on a fresh build (`STRATA_Q4_OPT` off, 2 of 255 drafts accepted, 1.01 tok/round) against
+  21.0 tok/s single run / 21.2 tok/s median of 3 with `STRATA_Q4_OPT=1` and `--suffix-draft 0` (0 of 0 drafts,
+  1.00 tok/round);
+- 64-token factual prompt: with `--suffix-draft 0`, the fresh build proposed 63 placeholder drafts (`0 of 63`, 16.8
+  tok/s) vs `0 of 0` (20.9 tok/s) with `STRATA_Q4_OPT=1`; with lookup drafting on, the fresh build left llama.cpp's
+  greedy tokens at token 5, while the `STRATA_Q4_OPT=1` build matched 64 of 64.
 
 ## Related discussion
 None found.
@@ -100,10 +111,13 @@ Moving the `include()` below the backend options would also work but touches the
 
 ## Validation
 **Passed:**
-- gfx906 compat build (default architecture), fresh configure: `STRATA_Q4_OPT` in `build.ninja` 245 times on the first
-  configure and 245 after a reconfigure (before: 0, then 245). Builds and links (with PR 1).
-- gfx803 runs with it: 3 fresh starts per prompt, UD-Q2_K_XL and UD-IQ3_XXS, 64 of 64 greedy tokens identical to
-  llama.cpp on a factual prompt with and without `--suffix-draft 0`.
+- `STRATA_HIP_GFX906=ON` default `gfx906` fresh configure (with PR 1): `STRATA_Q4_OPT` appears 245 times in
+  `build.ninja` on the first configure, and `strata` builds and links cleanly.
+- `STRATA_HIP_GFX906=ON` reconfigure invariance checked on `gfx803`: `STRATA_Q4_OPT` appears 245 times on Pass 1 and
+  245 times on Pass 2 (before this change: 0 on Pass 1, then 245 on Pass 2).
+- `gfx803` runtime with it: 42 runs (3 fresh starts per prompt across UD-Q2_K_XL 64K/128K and UD-IQ3_XXS 64K) all exit
+  0; single-run factual prompt checks match llama.cpp 64 of 64 greedy tokens on UD-Q2_K_XL and UD-IQ3_XXS, both with
+  and without `--suffix-draft 0`.
 
 **Failed:**
 - none observed
@@ -155,9 +169,10 @@ headless):
   identical**; peak RAM in use 14.94 of 15.06 GiB.
 - Also UD-Q2_K_XL (not on your list), same settings, expert cache auto (3,107 slots), medians of 3: decode 21.2 tok/s on
   the 1K prose prompt with no lookup drafting, 24.4 with it, 26.7 / 28.5 on 1K / 8K code prompts; prefill 130 / 219
-  tok/s on code. llama.cpp b12974 Vulkan on the same box, file and prompt ids (3 fresh starts): 11.9 tok/s on the prose
-  prompt, 13.7 / 12.2 on code, prefill 184 / 187 on code. At a 128K window Strata holds this file at 20.6 tok/s on prose
-  (no drafting); llama.cpp reached 128K here only with UD-IQ1_S.
+  tok/s on code. llama.cpp b12974 Vulkan on the same box, file and prompt ids (3 fresh starts): 11.9 tok/s on the 1K
+  prose prompt (13.9 tok/s on 8K prose vs Strata's 20.6 without drafting; the 1K prose run used a 500-token warmup vs
+  2,000 tokens for code), 13.7 / 12.2 on code, prefill 184 / 187 on code. At a 128K window Strata holds this file at
+  20.6 tok/s on prose (no drafting); llama.cpp reached 128K here only with UD-IQ1_S.
 - Prefill measured with `STRATA_PREFILL_TIMING=1` (UD-Q2_K_XL, `--prefill 4096`): `wait copy` is 0.3% of GPU time at
   8K (92 ms of 36,678 ms) and 0.5% at 1K, while expert GEMMs and dequant take 44% and 68%: GPU-compute bound on Polaris.
 - Notes:

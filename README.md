@@ -7,8 +7,8 @@ Everything here was measured on one machine: Intel Core i5-6600 (4 cores), 16 GB
 Sapphire Nitro+ RX 580 8 GB (GDDR5, PCIe 3.0 x16), Ubuntu 26.04, headless. Write-up:
 [Qwen 4 35B on RX 580](https://vramcalculator.com/qwen-4-35b-rx-580-8gb/).
 
-All figures below are medians of 3 fresh starts on the current patch, 256 new tokens, `--kv int8 --spec 2
---prefill 4096`, `STRATA_ARENA_PIN_GIB=none`. Raw logs: `results/v2-bench/`.
+All figures below are medians of 3 fresh starts on the current patch, 256 new tokens, `--kv int8 --spec 2 --prefill 4096`,
+`STRATA_ARENA_PIN_GIB=none`. Raw logs: `results/v2-bench/`.
 
 ## Headline: an officially supported quant, UD-IQ3_XXS, runs correctly
 
@@ -40,32 +40,37 @@ llama.cpp b12974 (Vulkan) on the same machine and file, `-c 65536 --n-cpu-moe 27
 | Decode, 1K / 8K code prompt, drafting on | **26.7 / 28.5 tok/s** | 13.7 / 12.2 tok/s |
 | Prefill, 1K / 8K prose prompt | 132 / 215 tok/s | 86 / 182 tok/s |
 | Prefill, 1K / 8K code prompt | 130 / 219 tok/s | 184 / 187 tok/s |
-| Peak VRAM, 1K / 8K prompt (whole card, 13 MiB of it the idle base) | 7,569 MiB | 7,809 / 7,842 MiB |
+| Peak VRAM, 1K / 8K prompt (whole card, 13 MiB of it the idle base) | 7,568 / 7,569 MiB | 7,809 (1K prose) / 7,825 (1K code) / 7,842 (8K) MiB |
 | Peak RAM in use (system-wide) | 14.24 GiB | not comparable (llama.cpp maps the file: page cache counts as available) |
 
-llama.cpp's code figures are from 4 Dec 2026 (same binary, file and settings); its prose figures were measured in the
-same session as Strata's. "Engine alone" means no prompt-lookup drafting at all (0 of 0 drafts); the model has no
-drafter of its own.
+llama.cpp's code figures are from 4 Dec 2026 (same binary, file and settings, 2,000-token warmup); its prose figures
+were measured in the same session as Strata's (with a shorter 500-token warmup in `llama-prose.py`, which left some
+mmap pages cold during 1K prose prefill at 86 tok/s and early 1K decode; the following 8K prose run warmed up to
+198 to 205 tok/s over its first 2K tokens and 13.9 tok/s decode). "Engine alone" means no prompt-lookup drafting at all
+(0 of 0 drafts); the model has no drafter of its own.
 
 With a **128K window** (same file): decode 20.6 tok/s on 1K prose (engine alone) and 23.8 with drafting, 26.5 / 27.8
-tok/s on 1K / 8K code prompts, prefill 131 / 218 tok/s, expert cache 2,495 slots (3.01 GiB), VRAM peak 7,569 MiB, RAM
-peak 14.24 GiB. On this machine llama.cpp reached 128K only with UD-IQ1_S; with Strata the better Q2_K_XL holds a
-128K window.
+tok/s on 1K / 8K code prompts, prefill 129 / 218 tok/s on code (131 on 1K prose), expert cache 2,495 slots (3.01 GiB),
+VRAM peak 7,569 MiB, RAM peak 14.24 GiB. On this machine llama.cpp reached 128K only with UD-IQ1_S; with Strata the
+better Q2_K_XL holds a 128K window.
 
 Correctness, same file and prompt token ids, greedy:
 - factual prompt: **64 of 64 tokens identical to llama.cpp** from a clean single-pass build, with
   `STRATA_ARENA_PIN_GIB=none` (drafting on and off) and with `STRATA_ARENA_HOSTMALLOC=1` (UD-Q2_K_XL, and UD-IQ3_XXS
   through the fallback) (`results/v2-verification/`);
-- 1K prose prompt: the first 23 tokens match at 64K and at 128K, then the wording goes a different, equally sensible
-  way; 8K prose prompt: they part at token 5 (both continue the same list). Normal rounding divergence at about 2.7 bits
-  per weight. Strata's own output is identical across the three starts and with drafting on or off.
+- 1K prose prompt: the first 23 tokens match llama.cpp at 64K and at 128K, then the wording goes a different, equally
+  sensible way; 8K prose prompt: they part at token 5 (both continue the same list). Normal rounding divergence at
+  about 2.7 bits per weight. Within the first 64 tokens on 1K prose, Strata's output is identical across starts and
+  with drafting on or off; over the full 256 generated tokens, drafting on vs off diverges at token 68 (64K) and
+  token 75 (128K), and at token 9 on 8K prose. With `--suffix-draft 0`, all four no-draft configurations are 256 of
+  256 tokens identical across all three starts.
 
 **Caveats, plainly:** gfx803 is not a Strata target, and UD-Q2_K_XL (used for the comparison table) is not on Strata's
 supported list for Qwen 4 (UD-IQ3_XXS above is). This is a community port, not an official build. Prefill on Polaris is
 GPU-compute bound (no matrix cores, no int8 dot instruction): with `STRATA_PREFILL_TIMING=1`, waiting for copies is 0.3%
-of GPU time at 8K and 0.5% at 1K, while expert GEMMs and dequant take 44% and 68% (`results/v2-verification/
-prefill-timing.txt`), so 1K code prompts are slower than llama.cpp. UD-IQ1_S does not run on Strata on any GPU (no GPU
-kernels for IQ1_S / IQ2_XXS experts in this engine).
+of GPU time at 8K and 0.5% at 1K, while expert GEMMs and dequant take 44% and 68%
+(`results/v2-verification/prefill-timing.txt`), so 1K code prompts are slower than llama.cpp. UD-IQ1_S does not run on
+Strata on any GPU (no GPU kernels for IQ1_S / IQ2_XXS experts in this engine).
 
 **A note on older figures.** The first version of this port was built with a CMake configure-order bug (upstream, see
 `docs/UPSTREAM.md`, PR 2) that left Strata's Qwen 4 speed-ups (`STRATA_Q4_OPT`) off on a fresh build and on after a
