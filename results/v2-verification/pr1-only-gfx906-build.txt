@@ -1,0 +1,24 @@
+PR 1 alone (engine/cmake/backends/hip.cmake + engine/include/strata/platform/hip_compat/strata_hip.h, 2 files, +8)
+on a clean checkout of v0.2.28 (e654c31512de7dce66cd767c210ffb28d8e26fb9), ROCm 10.1 (clang 24), 6 Dec 2026, first configure.
+
+Commands (inside the gfx803 ROCm 10.1 container, from the source root):
+cmake -S engine -B build-pr1only -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DSTRATA_HIP_GFX906=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_BUILD_TESTS=OFF \
+  -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_INKLING=OFF -DSTRATA_BUILD_INKLING2=OFF \
+  -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++
+ninja -C build-pr1only -j3 strata
+
+Q4_OPT_HITS and INCLUDE_FLAG count occurrences of STRATA_Q4_OPT and "-include cuda_runtime.h" in build.ninja
+(0 is expected for STRATA_Q4_OPT on a first configure without PR 2).
+
+Result:
+CMAKE_EXIT=0
+CMAKE_HIP_ARCHITECTURES:STRING=gfx906
+Q4_OPT_HITS=0
+INCLUDE_FLAG=168
+NINJA_EXIT=0
+WARNINGS=2897
+ERRORS=0
+[149/150] Linking HIP executable strata
+-rwxr-xr-x 1 root root 28708520 Dec  6 06:47 build-pr1only/strata
+PR1ONLY_DONE

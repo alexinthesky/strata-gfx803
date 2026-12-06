@@ -43,8 +43,8 @@ None for these build errors. The gfx803 target itself: draft PR #2765 and issue 
 
 ## Validation
 **Passed:**
-- Clean configure and build (ROCm 10.1, clang 24, default `CMAKE_HIP_ARCHITECTURES=gfx906`, v0.2.28 + this change +
-  PR 2's one-line change):
+- Clean configure and build of this change alone (ROCm 10.1, clang 24, default `CMAKE_HIP_ARCHITECTURES=gfx906`,
+  v0.2.28 + the 2 files of this PR, first configure):
   ```sh
   cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DSTRATA_HIP_GFX906=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_BUILD_TESTS=OFF \
@@ -52,8 +52,8 @@ None for these build errors. The gfx803 target itself: draft PR #2765 and issue 
     -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++
   ninja -C build strata
   ```
-  Builds and links cleanly (`2,897` warnings, matching the earlier `-include cstdint -include hip/hip_runtime.h` build
-  that bypassed `HIP_DISABLE_WARP_SYNC_BUILTINS`).
+  0 errors, 2,897 warnings, `strata` links. Without this change, the same build retargeted to gfx803 stopped with errors
+  in 10 units (the errors are not arch-specific; the unpatched gfx906 build itself was not run).
 - With PR 2 and the gfx803 changes of the issue below, the binary runs Qwen4-35B-A3B on an RX 580 (gfx803), 64 of 64
   greedy tokens identical to llama.cpp.
 
@@ -61,7 +61,6 @@ None for these build errors. The gfx803 target itself: draft PR #2765 and issue 
 - none observed
 
 **Not run:**
-- This change alone without PR 2 on gfx906 (PR 2 changes only which `STRATA_Q4_OPT` text is compiled).
 - `python tools/check`.
 - A gfx906 run (no MI50 / Radeon VII here: compile and link only).
 - CUDA, wave32 HIP, SYCL and Metal builds (the change is inside the gfx906 toolchain macro).
