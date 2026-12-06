@@ -72,8 +72,8 @@ of GPU time at 8K and 0.5% at 1K, while expert GEMMs and dequant take 44% and 68
 (`results/v2-verification/prefill-timing.txt`), so 1K code prompts are slower than llama.cpp. UD-IQ1_S does not run on
 Strata on any GPU (no GPU kernels for IQ1_S / IQ2_XXS experts in this engine).
 
-**A note on older figures.** The first version of this port was built with a CMake configure-order bug (upstream, see
-`docs/UPSTREAM.md`, PR 2) that left Strata's Qwen 4 speed-ups (`STRATA_Q4_OPT`) off on a fresh build and on after a
+**A note on older figures.** The first version of this port was built with a CMake configure-order bug (upstream, reported in
+[draft PR #8331](https://github.com/Niko1221/Strata/pull/8331)) that left Strata's Qwen 4 speed-ups (`STRATA_Q4_OPT`) off on a fresh build and on after a
 reconfigure. Every figure published before 6 Dec 2026 came from a build with them off: prose decode was 17.4 tok/s
 instead of 21.2, and the two builds gave different tokens. The current patch fixes it; the older logs are kept in
 `results/` (top level, `iq3_xxs/`, `determinism/`) for the record.

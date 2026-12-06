@@ -1,81 +1,26 @@
-# Upstream submission to Niko1221/Strata (prepared, not sent)
+# Upstream submission to Niko1221/Strata (sent 6 December 2026)
 
-Strata's CONTRIBUTING.md: features and new targets need an issue and the maintainer's agreement first; focused
-fixes can go straight to a PR; one problem per PR; titles start with the area; the PR template keeps Passed /
-Failed / Not run apart. So: PR 1 (compile fixes) and PR 2 (a configure-order fix) now, the gfx803 target as an issue,
-then PR 3 if agreed.
+- **Draft PR #8331**, the configure-order fix: https://github.com/Niko1221/Strata/pull/8331 (one line in
+  `engine/cmake/strata_geometry.cmake`, branch `q4opt-configure-order` of vramcalculator/Strata, based on Strata main
+  `209be8e612`).
+- **Issue #8332**, the gfx803 target: https://github.com/Niko1221/Strata/issues/8332
+- **Comment on #7787** (gfx906 builds of v0.2.28), pointing q4_lite builders there to #8331:
+  https://github.com/Niko1221/Strata/issues/7787#issuecomment-7453495827
 
-Base: v0.2.28 (`e654c31512de7dce66cd767c210ffb28d8e26fb9`). Full combined patch: `patches/strata-v0.2.28-gfx803.patch`.
-PR 1 touches `hip.cmake` and `strata_hip.h`; PR 2 touches `strata_geometry.cmake` (one line); PR 3 touches
-`prefill/kernels.cu`, `pinned.cu` and `pinned.hpp`.
+The build fixes we first prepared as a separate PR (four HIP aliases in `strata_hip.h` and `-include cuda_runtime.h`
+for HIP units) were not sent: issue #7787 and open PRs #7121 and #7272 already cover the same errors, and Strata's
+CONTRIBUTING.md asks not to compete with open attempts. They stay in `patches/strata-v0.2.28-gfx803.patch`. The two
+gfx803 changes (`prefill/kernels.cu`, `pinned.cu` / `pinned.hpp`) wait for the maintainer's answer on #8332.
 
----
-
-## PR 1 title
-
-[Engine] gfx906 compat build: missing HIP aliases and the implicit cuda_runtime.h include
-
-## PR 1 body
-
-## Problem and result
-With `-DSTRATA_HIP_GFX906=ON` at v0.2.28 the build stops:
-1. In 10 units, because `engine/include/strata/kernels/kv_fp8.hpp` uses `__forceinline__` (in `STRATA_KVF8_HD`) with
-   no runtime header included. nvcc includes `cuda_runtime.h` in every unit implicitly; clang's HIP mode does not.
-   clang then reads `__forceinline__ uint8_t` as a declaration that shadows `uint8_t` in `namespace strata::kernels`,
-   and the errors cascade into the headers included after it (`kv_stream.hpp`, `qsa_decode_attn.hpp`, `kv_q4.hpp`).
-2. In `gdn_chunk.cu` and `peer_experts.cpp`: `cudaErrorInvalidValue`, `cudaDeviceGetPCIBusId`,
-   `cudaDeviceGetP2PAttribute` and `cudaDevP2PAttrNativeAtomicSupported` are undeclared.
-
-After the change the compat build compiles and links.
-
-## Related discussion
-None for these build errors. The gfx803 target itself: draft PR #2765 and issue #2768 (minkiboo, October 2026).
-
-## Approach
-- Four aliases in `engine/include/strata/platform/hip_compat/strata_hip.h`, next to the existing ones.
-- In `strata_hip_gfx906_toolchain()` (`engine/cmake/backends/hip.cmake`), `-include cuda_runtime.h` for HIP units
-  only, which reproduces nvcc's implicit include instead of touching each header. It includes the compat shim
-  (`hip_compat/cuda_runtime.h`), not `hip/hip_runtime.h` directly, so `strata_hip.h` still defines
-  `HIP_DISABLE_WARP_SYNC_BUILTINS` before the HIP runtime header and the 32-lane `__shfl_sync` shims stay in use
-  (checked with `clang++ -E -dM`: forcing `hip/hip_runtime.h` first leaves the macro undefined).
-- No effect on the CUDA, wave32 HIP (`STRATA_ENABLE_HIP=ON`), SYCL or Metal builds: the flag is added inside the gfx906
-  toolchain macro only.
-
-## Validation
-**Passed:**
-- Clean configure and build of this change alone (ROCm 10.1, clang 24, default `CMAKE_HIP_ARCHITECTURES=gfx906`,
-  v0.2.28 + the 2 files of this PR, first configure):
-  ```sh
-  cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DSTRATA_HIP_GFX906=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_BUILD_TESTS=OFF \
-    -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_INKLING=OFF -DSTRATA_BUILD_INKLING2=OFF \
-    -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++
-  ninja -C build strata
-  ```
-  0 errors, 2,897 warnings, `strata` links. Without this change, the same build retargeted to gfx803 stopped with errors
-  in 10 units (the errors are not arch-specific; the unpatched gfx906 build itself was not run).
-- With PR 2 and the gfx803 changes of the issue below, the binary runs Qwen4-35B-A3B on an RX 580 (gfx803), 64 of 64
-  greedy tokens identical to llama.cpp.
-
-**Failed:**
-- none observed
-
-**Not run:**
-- `python tools/check`.
-- A gfx906 run (no MI50 / Radeon VII here: compile and link only).
-- CUDA, wave32 HIP, SYCL and Metal builds (the change is inside the gfx906 toolchain macro).
-- `STRATA_BUILD_INKLING=ON` with the compat layer: its sub-project calls `enable_language(CUDA)` and needs nvcc.
-
-## Limits
-Compile-level only. No kernel or default-path change.
+The texts below are as sent.
 
 ---
 
-## PR 2 title
+## PR #8331 title
 
 [Engine] q4_lite: STRATA_Q4_OPT is off on the first configure of the gfx906 compat build, on after a reconfigure
 
-## PR 2 body
+## PR #8331 body
 
 ## Problem and result
 `engine/CMakeLists.txt` includes `cmake/strata_geometry.cmake` at line 14, and only at line 106 does
@@ -87,71 +32,80 @@ Compile-level only. No kernel or default-path change.
 - any later reconfigure of the same build directory sees the cached `ON` and compiles with it (245 occurrences), with
   no flag changed.
 
+The gfx906 recipe in `docs/AMD_HIP.md` (line 599) does not pass `-DSTRATA_ENABLE_CUDA=ON`, so a build that follows it
+gets the first case; passing that flag explicitly avoids it.
+
 The two binaries behave differently: without `STRATA_Q4_OPT`, a decode round with no drafter is padded to two rows
 (the second one a placeholder token, `generate.cpp` near the `#ifdef STRATA_Q4_OPT` window rule), so a fresh build
 decodes slower and gives different greedy tokens than a reconfigured one. Measured on gfx803 (RX 580, Qwen4-35B-A3B
-UD-Q2_K_XL):
+UD-Q2_K_XL), v0.2.28:
 - 1K prose prompt, lookup drafting on, single runs: 15.8 tok/s on a fresh build, 27.5 after a reconfigure. The lookup
-  drafts were also accepted far less often in the fresh build (2 of 255 against 93 of 108), which we did not trace, so
+  drafts were also accepted far less often in the fresh build (2 of 255 against 93 of 108), which I did not trace, so
   part of that gap is drafting. With drafting off (`--suffix-draft 0`), the fixed build decodes this prompt at 21.2 tok/s
-  (median of 3); we have no drafting-off run of the fresh build on it.
+  (median of 3); I have no drafting-off run of the fresh build on it.
 - 64-token factual prompt, lookup drafting on: the fresh build left llama.cpp's greedy tokens at token 5, the
   reconfigured one matched 64 of 64. With drafting off, the fresh build verified 63 placeholder rows (0 of 63
   accepted) where the fixed one verified none (0 of 0); single 64-token speed runs on this prompt were too noisy to
   compare (15.2 to 20.9 tok/s for the same fixed build).
 
 ## Related discussion
-None found.
+#7787 (gfx906 builds of v0.2.28 with `STRATA_GEOMETRY=q4_lite`): a build made from one fresh configure there without
+`-DSTRATA_ENABLE_CUDA=ON` gets `STRATA_Q4_OPT` off. No thread found on the configure order itself.
 
 ## Approach
 One line in `strata_geometry.cmake`: `(STRATA_ENABLE_CUDA OR STRATA_HIP_GFX906)` in place of `STRATA_ENABLE_CUDA`, so
 both configures agree. That turns `STRATA_Q4_OPT` on for every gfx906 q4_lite build. The file's comment says the HIP
 q4_lite build was measured on no AMD card; if you prefer it off for the compat build, `AND NOT STRATA_HIP_GFX906` makes
-both configures agree the other way. We measured it on: faster decode and the 64 of 64 token match above, on gfx803.
+both configures agree the other way. I measured it on: faster decode and the 64 of 64 token match above, on gfx803.
 Moving the `include()` below the backend options would also work but touches the order of the whole file.
 
 ## Validation
 **Passed:**
-- `STRATA_HIP_GFX906=ON` default `gfx906` fresh configure (with PR 1): `STRATA_Q4_OPT` appears 245 times in
-  `build.ninja` on the first configure, and `strata` builds and links cleanly.
-- `STRATA_HIP_GFX906=ON` reconfigure invariance checked on `gfx803`: `STRATA_Q4_OPT` appears 245 times on Pass 1 and
-  245 times on Pass 2 (before this change: 0 on Pass 1, then 245 on Pass 2).
+- `STRATA_HIP_GFX906=ON`, default `gfx906`, fresh configure (v0.2.28 with my equivalent of the #7787 build fixes: four aliases in `strata_hip.h` and `-include cuda_runtime.h`):
+  `STRATA_Q4_OPT` appears 245 times in `build.ninja` on the first configure, and `strata` builds and links.
+- Reconfigure invariance checked on `gfx803`: 245 occurrences on the first configure and 245 on the second (before
+  this change: 0, then 245).
 - `gfx803` runtime with it: 42 runs (3 fresh starts per prompt across UD-Q2_K_XL 64K/128K and UD-IQ3_XXS 64K) all exit
-  0; single-run factual prompt checks match llama.cpp 64 of 64 greedy tokens on UD-Q2_K_XL and UD-IQ3_XXS, both with
-  and without `--suffix-draft 0`.
+  0; factual prompt checks match llama.cpp 64 of 64 greedy tokens on UD-Q2_K_XL and UD-IQ3_XXS, with and without
+  `--suffix-draft 0`.
 
 **Failed:**
 - none observed
 
 **Not run:**
-- A gfx906 run.
+- A gfx906 run (no MI50 / Radeon VII here). Draft for that reason: if someone with a gfx906 card can compare decode
+  on a first-configure build against a reconfigured one (same flags), that settles which way the condition should go.
 - `python tools/check`.
 - CUDA builds (`STRATA_ENABLE_CUDA` is already on at line 14 there, so the condition is unchanged), wave32 HIP (excluded
   by `NOT STRATA_ENABLE_HIP`), SYCL, Metal.
 
 ## Limits
-Configure-order fix for `STRATA_HIP_GFX906=ON` with `STRATA_GEOMETRY=q4_lite` only.
+Configure-order fix for `STRATA_HIP_GFX906=ON` with `STRATA_GEOMETRY=q4_lite` only. Full logs:
+https://github.com/vramcalculator/strata-gfx803
+
+Written with Claude Code (Claude Opus 5.5) and Gemini 4 Neon; the measurements are from my own card.
 
 ---
 
-## Issue title
+## Issue #8332 title
 
 [Engine] gfx803 (Polaris: RX 470/480/570/580/590) through the gfx906 compat layer: measured, two small changes
 
-## Issue body
+## Issue #8332 body
 
 Problem: Polaris cards (gfx803, wave64, 8 GB) are refused by Ubuntu's ROCm 7.1 runtime and not a Strata target, yet they
 are still common in mining-era and budget PCs. I ran Strata on one and would like to know whether you want this upstream.
-This follows minkiboo's draft PR #2765 / issue #2768 (Qwen 3.6 at a 2K context, streamed expert batches faulting); you
-wrote there that you have no RX 580 to test on, so the measurements below are from mine. The faults in #2765 may be the
-address issue described in (2).
+This follows minkiboo's closed draft PR #2765 / closed issue #2768 (Qwen 3.6 at a 2K context, streamed expert batches
+faulting); you wrote there that you have no RX 580 to test on, so the measurements below are from mine. The faults in
+#2765 may be the address issue described in (2).
 
 What I did (reproduced locally, RX 580 8 GB, i5-6600, 16 GB DDR4-2133 / 15.06 GiB usable, Ubuntu 26.04, kernel amdgpu,
 headless):
 - ROCm 10.1 with the gfx803 runtime and rocBLAS patches of github.com/Schaka/rocm-gfx803 (Ubuntu's ROCm 7.1 runtime
   refuses the card at agent creation: "deprecated doorbell type").
-- Strata v0.2.28, the gfx906 compat build retargeted with `-DCMAKE_HIP_ARCHITECTURES=gfx803`, plus PR 1, PR 2 and two
-  changes:
+- Strata v0.2.28, the gfx906 compat build retargeted with `-DCMAKE_HIP_ARCHITECTURES=gfx803`, plus the build fixes
+  discussed in #7787 (my equivalent: the four missing aliases in `strata_hip.h` and `-include cuda_runtime.h` for HIP
+  units), the configure-order fix of #8331, and two changes:
   1. `engine/src/prefill/kernels.cu`: gfx803 joins gfx900 on the existing `v_fma_mixlo_f16` fallback (Polaris has no
      `v_fma_mix`).
   2. `engine/src/core/pinned.cu` + `pinned.hpp`: opt-in `STRATA_ARENA_HOSTMALLOC=1` (ignored when
@@ -185,3 +139,14 @@ headless):
   `STRATA_ARENA_HOSTMALLOC=1`.
 
 Reproduction status: reproduced locally. Full scripts, patch, repros and logs: https://github.com/vramcalculator/strata-gfx803
+
+---
+
+## Comment on #7787
+
+For q4_lite builds made with the guard and the aliases above: if the build directory was configured once from fresh
+without `-DSTRATA_ENABLE_CUDA=ON` (as in the `docs/AMD_HIP.md` recipe),
+`STRATA_Q4_OPT` is off (`grep -c STRATA_Q4_OPT build/build.ninja` gives 0), and a second `cmake` run of the same
+directory turns it on with no flag changed. On my gfx803 card that changed decode speed and greedy tokens. Details and a
+one-line fix in #8331; a first-configure against reconfigure comparison on a gfx906 card would help decide which way it
+should go.
