@@ -1,0 +1,19 @@
+# STRATA_PREFILL_TIMING=1 stage breakdowns (UD-Q2_K_XL, 64K window, --prefill 4096)
+
+## 8K prompt, STRATA_ARENA_PIN_GIB=none
+strata generate: expert arena: NOT registered with the GPU driver (integrated GPU, UMA mode; STRATA_ARENA_PIN_GIB=0 registers it); mlock; MAP_HUGETLB unavailable (needed 6329 2 MiB pages, vm.nr_hugepages=0); transparent huge pages requested (MADV_HUGEPAGE)
+strata prefill timing: 7999 tokens, GPU timeline 36678 ms, wall 36679 ms, host staging 17010 ms: embed+steps 85 (0.2%) hc read 8 (0.0%) gdn 5271 (14.4%) qsa proj 1911 (5.2%) qsa indexer 1 (0.0%) qsa select 211 (0.6%) qsa attn 3086 (8.4%) router+shared 1101 (3.0%) host grouping 66 (0.2%) gather 110 (0.3%) wait copy 92 (0.3%) dequant 2616 (7.1%) gemm gate/up 9707 (26.5%) gemm down 3922 (10.7%) combine 147 (0.4%) ple 565 (1.5%) gdn conv+gates 135 (0.4%) gdn recurrence 1361 (3.7%) gdn out proj 1933 (5.3%) hc write 321 (0.9%) hc read: down+silu 1372 (3.7%) hc read: up 1428 (3.9%) hc read: inject 785 (2.1%) hc read: mix 264 (0.7%) qsa: indexer gemms 106 (0.3%) qsa: norm/rope/kv append/q prep 74 (0.2%)
+strata generate: prefill 7999 tokens in 2 chunks, 36678.2 ms (218.1 tok/s); experts streamed 16378 (0 by DMA, host 17010.2 ms), resident 3779, on the CPU 0 (share 0.00); PLE 565.4 ms
+prefill                  7999 tokens in 36847.1 ms  ->  217.09 tok/s  (time to first token 44876.9 ms)
+
+## 8K prompt, STRATA_ARENA_HOSTMALLOC=1 (DMA)
+strata generate: expert arena: hipHostMalloc arena (STRATA_ARENA_HOSTMALLOC=1, gfx803 DMA path); 
+strata prefill timing: 7999 tokens, GPU timeline 36617 ms, wall 36617 ms, host staging 16148 ms: embed+steps 83 (0.2%) hc read 14 (0.0%) gdn 5312 (14.5%) qsa proj 1919 (5.2%) qsa indexer 1 (0.0%) qsa select 210 (0.6%) qsa attn 3087 (8.4%) router+shared 1100 (3.0%) host grouping 68 (0.2%) gather 110 (0.3%) wait copy 96 (0.3%) dequant 2672 (7.3%) gemm gate/up 9601 (26.2%) gemm down 3921 (10.7%) combine 144 (0.4%) ple 543 (1.5%) gdn conv+gates 136 (0.4%) gdn recurrence 1365 (3.7%) gdn out proj 1935 (5.3%) hc write 314 (0.9%) hc read: down+silu 1366 (3.7%) hc read: up 1400 (3.8%) hc read: inject 776 (2.1%) hc read: mix 261 (0.7%) qsa: indexer gemms 108 (0.3%) qsa: norm/rope/kv append/q prep 74 (0.2%)
+strata generate: prefill 7999 tokens in 2 chunks, 36616.7 ms (218.5 tok/s); experts streamed 16982 (16982 by DMA, host 16148.2 ms), resident 3226, on the CPU 0 (share 0.00); PLE 801.3 ms
+prefill                  7999 tokens in 36939.5 ms  ->  216.54 tok/s  (time to first token 44779.7 ms)
+
+## 1K prompt, STRATA_ARENA_PIN_GIB=none
+strata generate: expert arena: NOT registered with the GPU driver (integrated GPU, UMA mode; STRATA_ARENA_PIN_GIB=0 registers it); mlock; MAP_HUGETLB unavailable (needed 6329 2 MiB pages, vm.nr_hugepages=0); transparent huge pages requested (MADV_HUGEPAGE)
+strata prefill timing: 999 tokens, GPU timeline 7758 ms, wall 7759 ms, host staging 4770 ms: embed+steps 77 (1.0%) hc read 3 (0.0%) gdn 626 (8.1%) qsa proj 251 (3.2%) qsa indexer 0 (0.0%) qsa select 3 (0.0%) qsa attn 130 (1.7%) router+shared 181 (2.3%) host grouping 21 (0.3%) gather 29 (0.4%) wait copy 41 (0.5%) dequant 1071 (13.8%) gemm gate/up 2902 (37.4%) gemm down 1292 (16.7%) combine 17 (0.2%) ple 69 (0.9%) gdn conv+gates 17 (0.2%) gdn recurrence 157 (2.0%) gdn out proj 259 (3.3%) hc write 40 (0.5%) hc read: down+silu 200 (2.6%) hc read: up 189 (2.4%) hc read: inject 125 (1.6%) hc read: mix 34 (0.4%) qsa: indexer gemms 15 (0.2%) qsa: norm/rope/kv append/q prep 9 (0.1%)
+strata generate: prefill 999 tokens in 1 chunks, 7758.2 ms (128.8 tok/s); experts streamed 6248 (0 by DMA, host 4770.5 ms), resident 2213, on the CPU 0 (share 0.00); PLE 57.0 ms
+prefill                  999 tokens in 7814.1 ms  ->  127.85 tok/s  (time to first token 15914.4 ms)

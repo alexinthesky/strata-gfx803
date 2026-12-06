@@ -1,0 +1,20 @@
+# PR 1 standalone compile verification for default gfx906 target
+# Base: Strata v0.2.28 (e654c31512de7dce66cd767c210ffb28d8e26fb9)
+# Files changed: engine/cmake/backends/hip.cmake, engine/cmake/strata_geometry.cmake,
+#                engine/include/strata/platform/hip_compat/strata_hip.h (3 files, +9/-1)
+# Command:
+#   cmake -S engine -B build-pr1-gfx906 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+#     -DSTRATA_HIP_GFX906=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_BUILD_TESTS=OFF \
+#     -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_INKLING=OFF -DSTRATA_BUILD_INKLING2=OFF \
+#     -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++
+#   ninja -C build-pr1-gfx906 -j3 strata
+
+PR1_GFX906_ARCH=CMAKE_HIP_ARCHITECTURES:STRING=gfx906
+PR1_GFX906_Q4OPT=245
+warnings: 2897
+[146/150] Linking HIP static library libstrata_kernels.a
+[147/150] Linking HIP static library libstrata_engine.a
+[148/150] Linking HIP static library libstrata_prefill.a
+[149/150] Linking HIP executable strata
+PR1_GFX906_BUILD_OK
+-rwxr-xr-x 1 root root 28827896 Dec  6 01:02 build-pr1-gfx906/strata
