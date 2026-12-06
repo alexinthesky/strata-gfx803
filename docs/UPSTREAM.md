@@ -184,4 +184,4 @@ headless):
 - Not done: no kernel tuning for Polaris, no setup detection, no `STRATA_PIN_BY_NEED=1` handling for
   `STRATA_ARENA_HOSTMALLOC=1`.
 
-Reproduction status: reproduced locally. Full scripts, patch, repros and logs: <our repo URL>.
+Reproduction status: reproduced locally. Full scripts, patch, repros and logs: https://github.com/vramcalculator/strata-gfx803
