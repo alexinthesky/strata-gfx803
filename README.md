@@ -4,58 +4,74 @@ Run [Strata](https://github.com/Niko1221/Strata), the hot-expert MoE inference e
 a card that Ubuntu's ROCm 7.1 refuses and that Strata does not list. Tested with **Qwen 4 35B-A3B** on a 150 USD desktop.
 
 Everything here was measured on one machine: Intel Core i5-6600 (4 cores), 16 GB DDR4-2133 (15.06 GiB usable RAM),
-Sapphire Nitro+ RX 580 8 GB (GDDR5, PCIe 3.0 x16), Ubuntu 26.04. Write-up:
+Sapphire Nitro+ RX 580 8 GB (GDDR5, PCIe 3.0 x16), Ubuntu 26.04, headless. Write-up:
 [Qwen 4 35B on RX 580](https://vramcalculator.com/qwen-4-35b-rx-580-8gb/).
+
+All figures below are medians of 3 fresh starts on the current patch, 256 new tokens, `--kv int8 --spec 2
+--prefill 4096`, `STRATA_ARENA_PIN_GIB=none`. Raw logs: `results/v2-bench/`.
 
 ## Headline: an officially supported quant, UD-IQ3_XXS, runs correctly
 
-Qwen4-35B-A3B **UD-IQ3_XXS** (on Strata's supported Qwen 4 list), 64K window, int8 KV:
-- **Pure engine decode, 1K prose, no drafting** (`--suffix-draft 0`, 0/0 drafts, single run with `STRATA_Q4_OPT=1` fixed
-  in v2 of the patch): **19.8 tok/s** (earlier single-run v1 build with `STRATA_Q4_OPT` off: 17.3 tok/s, 2.4% drafts).
-- **1K / 8K code prompts** (medians of 3 fresh starts in `results/iq3_xxs/iq3b.txt`): decode 14.5 / 20.1 tok/s, prefill
-  127 / 218 tok/s (single-run recheck with `STRATA_Q4_OPT=1`: 27.3 / 20.9 tok/s, prefill 131 / 222 tok/s).
-- **Greedy tokens on the same file and prompt ids: 64 of 64 identical to llama.cpp.**
+Qwen4-35B-A3B **UD-IQ3_XXS** (on Strata's supported Qwen 4 list), 64K window:
 
-It needs `STRATA_ARENA_PIN_GIB=none` (the 13.2 GiB arena is above the driver's 13.25 GiB pinned cap per process once
-Strata's own buffers are added; `STRATA_ARENA_HOSTMALLOC=1` falls back automatically to the same unregistered mmap arena)
-and uses **14.96 of 15.06 GiB** usable RAM (`15,317 MiB`), so runs vary with memory pressure (code decode 14 to 22 tok/s
-across starts). Files: `results/iq3_xxs/` and `results/v2-verification/`.
+| | Strata (this port) |
+|---|---|
+| Decode, 1K prose prompt, engine alone (`--suffix-draft 0`) | **20.5 tok/s** (20.49 to 20.53) |
+| Decode, 1K prose prompt, lookup drafting on | 21.1 tok/s |
+| Decode, 1K / 8K code prompt, lookup drafting on | **27.1 / 21.7 tok/s** (8K spread: 17.7 to 24.1) |
+| Prefill, 1K / 8K | 132 / 222 tok/s |
+| Peak VRAM / RAM in use | 7,604 MiB / 14.94 of 15.06 GiB |
 
-## Results (Qwen4-35B-A3B UD-Q2_K_XL, 64K window, int8 KV)
+**Greedy tokens on the same file and prompt ids: 64 of 64 identical to llama.cpp** on a factual prompt. It needs
+`STRATA_ARENA_PIN_GIB=none`: the 13.2 GiB arena is above the driver's 13.25 GiB pinned cap per process once Strata's own
+buffers are added (`STRATA_ARENA_HOSTMALLOC=1` falls back to the same unregistered arena by itself). It uses almost all
+of the RAM, so some runs swing with memory pressure (the 8K code spread above).
 
-| Metric | Strata (this port) | llama.cpp b12974 Vulkan, same machine and file |
+## Results (Qwen4-35B-A3B UD-Q2_K_XL, 64K window)
+
+llama.cpp b12974 (Vulkan) on the same machine and file, `-c 65536 --n-cpu-moe 27 -fa on -ctk q8_0 -ctv q8_0 -ub 2048`,
+3 fresh starts, fed the same prompt token ids.
+
+| | Strata (this port) | llama.cpp |
 |---|---|---|
-| Decode, 1K prose, pure engine (`--suffix-draft 0`, 0/0 drafts, single run, v2 patch) | **21.0 tok/s** (v1 single run, `Q4_OPT` off: 17.4 tok/s) | not run on prose (13.7 tok/s on 1K code, no drafting) |
-| Decode, 1K / 8K code prompt (Strata lookup drafting; medians of 3 fresh starts) | **27.4 / 28.3 tok/s** (v2 single run: 27.2 / 27.8) | 13.7 / 12.2 tok/s (no drafting) |
-| Prefill, 8K prompt (medians of 3 fresh starts) | **219 tok/s** (v2 single run: 220) | 187 tok/s |
-| Prefill, 1K prompt (medians of 3 fresh starts) | 130 tok/s (v2 single run: 130) | 184 tok/s |
-| Peak VRAM (1K / 8K prompts) | 7,788 MiB (v2 recheck: 7,842 MiB) | 7,825 / 7,842 MiB headless (7,938 MiB median, 8,036 MiB peak at 32K) |
-| Peak RAM in use | 14.35 GiB (`14,699 MiB`) | 14.29 GiB VmHWM (`14,634 MiB`) + swap |
+| Decode, 1K prose prompt, engine alone (`--suffix-draft 0`) | **21.2 tok/s** | 11.9 tok/s |
+| Decode, 1K prose prompt, lookup drafting on | **24.4 tok/s** (78 of 82 drafts accepted) | 11.9 tok/s |
+| Decode, 8K prose prompt, engine alone / drafting on | **20.6 / 21.6 tok/s** | 13.9 tok/s |
+| Decode, 1K / 8K code prompt, drafting on | **26.7 / 28.5 tok/s** | 13.7 / 12.2 tok/s |
+| Prefill, 1K / 8K prose prompt | 132 / 215 tok/s | 86 / 182 tok/s |
+| Prefill, 1K / 8K code prompt | 130 / 219 tok/s | 184 / 187 tok/s |
+| Peak VRAM, 1K / 8K prompt (whole card, 13 MiB of it the idle base) | 7,569 MiB | 7,809 / 7,842 MiB |
+| Peak RAM in use (system-wide) | 14.24 GiB | not comparable (llama.cpp maps the file: page cache counts as available) |
 
-With a **128K window** (same file, single runs in `results/q2_128k.txt`, v1 build): decode 16.1 tok/s on prose
-(2.4% drafts accepted), 25.4 / 27.4 tok/s on 1K / 8K code prompts, prefill 135 / 219 tok/s, expert cache 2,494 slots
-(3.01 GiB), VRAM peak 7,814 MiB, RAM peak 14.43 GiB (`14,777 MiB`). On this machine llama.cpp reached 128K only with
-UD-IQ1_S; with Strata the better Q2_K_XL holds a 128K window.
+llama.cpp's code figures are from 4 Dec 2026 (same binary, file and settings); its prose figures were measured in the
+same session as Strata's. "Engine alone" means no prompt-lookup drafting at all (0 of 0 drafts); the model has no
+drafter of its own.
 
-Correctness: on the same file and prompt token ids, greedy, Strata's first 64 tokens are **64 of 64 identical to
-llama.cpp** on a factual prompt across `STRATA_ARENA_PIN_GIB=none`, `STRATA_ARENA_PIN_GIB=none` with `--suffix-draft 0`
-(0/0 drafts), and `STRATA_ARENA_HOSTMALLOC=1` (on both UD-Q2_K_XL and UD-IQ3_XXS through the fallback). On a 1K prose
-prompt they match for 23 tokens, then diverge into a different, equally sensible wording (normal rounding divergence at
-~2.7 bits per weight). Raw logs and verification outputs are in `results/` and `results/v2-verification/`.
+With a **128K window** (same file): decode 20.6 tok/s on 1K prose (engine alone) and 23.8 with drafting, 26.5 / 27.8
+tok/s on 1K / 8K code prompts, prefill 131 / 218 tok/s, expert cache 2,495 slots (3.01 GiB), VRAM peak 7,569 MiB, RAM
+peak 14.24 GiB. On this machine llama.cpp reached 128K only with UD-IQ1_S; with Strata the better Q2_K_XL holds a
+128K window.
 
-Build reproducibility note: v1 of the patch hit an upstream CMake configure-order bug where `STRATA_Q4_OPT` was OFF on a
-fresh single-pass configure (`strata-verify`) and silently turned ON after a reconfigure (`strata`), causing the fresh
-build to pad every non-suffix decode round to `T=2` with a dummy token `0` (slower prose decode and token-5 divergence on
-the factual prompt; historical logs in `results/determinism/`). The current patch fixes `engine/cmake/strata_geometry.cmake`
-so `STRATA_Q4_OPT=1` is defined on the first configure, removing the dummy-token tax and restoring a clean 64/64 match
-from a single-pass build (`results/v2-verification/bench-v2-summary.txt`).
+Correctness, same file and prompt token ids, greedy:
+- factual prompt: **64 of 64 tokens identical to llama.cpp** from a clean single-pass build, with
+  `STRATA_ARENA_PIN_GIB=none` (drafting on and off) and with `STRATA_ARENA_HOSTMALLOC=1` (UD-Q2_K_XL, and UD-IQ3_XXS
+  through the fallback) (`results/v2-verification/`);
+- 1K prose prompt: the first 23 tokens match at 64K and at 128K, then the wording goes a different, equally sensible
+  way; 8K prose prompt: they part at token 5 (both continue the same list). Normal rounding divergence at about 2.7 bits
+  per weight. Strata's own output is identical across the three starts and with drafting on or off.
 
 **Caveats, plainly:** gfx803 is not a Strata target, and UD-Q2_K_XL (used for the comparison table) is not on Strata's
 supported list for Qwen 4 (UD-IQ3_XXS above is). This is a community port, not an official build. Prefill on Polaris is
-GPU-compute bound (no matrix cores, no int8 dot instruction): direct `STRATA_PREFILL_TIMING=1` runs show `wait copy` is
-only 0.3% of GPU time at 8K and 0.5% at 1K, while expert GEMMs and dequant take 44% at 8K and 68% at 1K
-(`results/v2-verification/prefill-timing.txt`), so short prompts are slower than llama.cpp. UD-IQ1_S does not run on
-Strata on any GPU (no GPU kernels for IQ1_S / IQ2_XXS experts in this engine).
+GPU-compute bound (no matrix cores, no int8 dot instruction): with `STRATA_PREFILL_TIMING=1`, waiting for copies is 0.3%
+of GPU time at 8K and 0.5% at 1K, while expert GEMMs and dequant take 44% and 68% (`results/v2-verification/
+prefill-timing.txt`), so 1K code prompts are slower than llama.cpp. UD-IQ1_S does not run on Strata on any GPU (no GPU
+kernels for IQ1_S / IQ2_XXS experts in this engine).
+
+**A note on older figures.** The first version of this port was built with a CMake configure-order bug (upstream, see
+`docs/UPSTREAM.md`, PR 2) that left Strata's Qwen 4 speed-ups (`STRATA_Q4_OPT`) off on a fresh build and on after a
+reconfigure. Every figure published before 6 Dec 2026 came from a build with them off: prose decode was 17.4 tok/s
+instead of 21.2, and the two builds gave different tokens. The current patch fixes it; the older logs are kept in
+`results/` (top level, `iq3_xxs/`, `determinism/`) for the record.
 
 ## What it took
 
@@ -63,26 +79,24 @@ Strata on any GPU (no GPU kernels for IQ1_S / IQ2_XXS experts in this engine).
    type"). The runtime and rocBLAS from [Schaka/rocm-gfx803](https://github.com/Schaka/rocm-gfx803) (commit `8a28235`,
    read and built locally, stages `rocr-clr` and `rocblas` only) restore it on ROCm 10.1.
 2. **Strata v0.2.28 built through its gfx906 (wave64) compat layer, retargeted to gfx803:**
-   `patches/strata-v0.2.28-gfx803.patch`, 6 files, 49 lines added and 4 removed (clean single-pass build and token
-   verification in `results/v2-verification/bench-v2-summary.txt`, historical v1 check in `results/clean-build-check.txt`):
+   `patches/strata-v0.2.28-gfx803.patch`, 6 files, 49 lines added and 4 removed:
    - four missing CUDA-to-HIP aliases in `engine/include/strata/platform/hip_compat/strata_hip.h`;
-   - nvcc's implicit `cuda_runtime.h` include reproduced for HIP units (`-include cuda_runtime.h` in `hip.cmake`) so
-     headers like `kv_fp8.hpp` see `__forceinline__` and `strata_hip.h` defines `HIP_DISABLE_WARP_SYNC_BUILTINS` before
-     `<hip/hip_runtime.h>`;
-   - `engine/cmake/strata_geometry.cmake` checks `STRATA_HIP_GFX906` alongside `STRATA_ENABLE_CUDA` for `STRATA_Q4_OPT=1`
-     so a fresh configure matches a reconfigure;
+   - nvcc's implicit `cuda_runtime.h` include reproduced for HIP units (`-include cuda_runtime.h` in `hip.cmake`), so
+     `kv_fp8.hpp` sees `__forceinline__` and `strata_hip.h` defines `HIP_DISABLE_WARP_SYNC_BUILTINS` before
+     `<hip/hip_runtime.h>` (Strata's 32-lane shuffle shims stay in use);
+   - `engine/cmake/strata_geometry.cmake` checks `STRATA_HIP_GFX906` alongside `STRATA_ENABLE_CUDA` for
+     `STRATA_Q4_OPT=1`, so a fresh configure matches a reconfigure;
    - gfx803 joins gfx900 on the existing fallback for `v_fma_mixlo_f16` in `engine/src/prefill/kernels.cu`;
-   - opt-in `STRATA_ARENA_HOSTMALLOC=1` (when `STRATA_ARENA_PIN_GIB=none` is not set): the expert arena is allocated with
-     `cudaHostAlloc` (`hipHostMalloc`). On gfx8 (40-bit GPU VA) a registered `mmap` range gets a different GPU address
-     and copies from it crash in the runtime (`repro/regtest.hip`). If the driver refuses the allocation (about 13.25 GiB
-     per process on this box, `repro/hmlimit.hip`), the arena falls back to an unregistered mmap arena instead of the
-     registered one that would crash (`results/fallback-test/`, `results/v2-verification/`).
-3. **Run settings:** `--prefill 4096` (fewer expert re-streams per prompt: 8K prefill 85 -> 219 tok/s), and
-   `STRATA_ARENA_PIN_GIB=none` (works for any quant size; recommended default). `STRATA_ARENA_HOSTMALLOC=1` gives DMA
-   copies at the same 8K prefill speed (`217-219 tok/s`), but on this card decode with `HOSTMALLOC=1` is slower on short
-   prompts (`12.2-14.7 tok/s` vs `21.9-22.5 tok/s` for `PIN_GIB=none`) because PCIe expert reads stall the host loop.
-   Pass `--suffix-draft 0` (`SUFFIX_DRAFT=0` in `scripts/04-run.sh`) to disable prompt-lookup drafting for pure
-   1-token-per-round decode.
+   - opt-in `STRATA_ARENA_HOSTMALLOC=1` (ignored when `STRATA_ARENA_PIN_GIB=none` is set): the expert arena is allocated
+     with `cudaHostAlloc` (`hipHostMalloc`). On gfx8 (40-bit GPU VA) a registered `mmap` range gets a different GPU
+     address and copies from it crash in the runtime (`repro/regtest.hip`). If the driver refuses the allocation (about
+     13.25 GiB per process on this box, `repro/hmlimit.hip`), the arena falls back to an unregistered mmap arena instead
+     of the registered one that would crash (`results/fallback-test/`, `results/v2-verification/`).
+3. **Run settings:** `--prefill 4096` (fewer expert re-streams per prompt) and `STRATA_ARENA_PIN_GIB=none` (works for any
+   quant size; the recommended default and what every figure above used). `STRATA_ARENA_HOSTMALLOC=1` gives DMA copies
+   at the same 8K prefill speed (217 to 219 tok/s), but decode on short prompts was slower in single runs (12.2 to 14.7
+   tok/s against 21.9 to 22.5) because experts read over PCIe stall the host loop. Pass `--suffix-draft 0`
+   (`SUFFIX_DRAFT=0` in `scripts/04-run.sh`) to switch prompt-lookup drafting off.
 
 ## Use it
 
@@ -98,7 +112,7 @@ docker exec strata803 python3 -c "import sys; sys.path.insert(0, '/w/strata/term
   open('/w/prompt.tokens', 'w').write(','.join(map(str, tk.encode('The capital of France is Paris. The capital of Italy is'))))"
 
 scripts/04-run.sh UD-Q2_K_XL /models/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf /w/prompt.tokens   # 64K window
-# pure engine decode without prompt-lookup drafting:
+# the engine alone, without prompt-lookup drafting:
 SUFFIX_DRAFT=0 scripts/04-run.sh UD-Q2_K_XL /models/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf /w/prompt.tokens
 ```
 
