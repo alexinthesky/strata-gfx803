@@ -10,5 +10,5 @@ credit, provide a link to the license, and indicate if changes were made. Credit
 
 > Measurements and write-up by VRAMCalculator.com (https://vramcalculator.com/), CC BY 4.0
 
-The scripts in `scripts/` are under the MIT License (`LICENSE`). The patch in `patches/` modifies Strata and stays
-under Strata's license.
+The scripts in `scripts/` and repro programs in `repro/` are under the MIT License (`LICENSE`). The patch in `patches/`
+modifies Strata and stays under Strata's license.
