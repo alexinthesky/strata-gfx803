@@ -124,6 +124,13 @@ SUFFIX_DRAFT=0 scripts/04-run.sh UD-Q2_K_XL /models/Qwen4-35B-A3B-UD-Q2_K_XL-000
 Host requirements: Linux with the in-kernel amdgpu driver (`/dev/kfd` present), Docker with its image store on a disk
 with ~100 GB free, 16 GB RAM or more, PCIe ASPM off. See Schaka's README for the card-side notes (VRAM clock at spec).
 
+## The OpenAI server
+
+`strata generate` is not the only way in: the upstream server (`terminal/serve/server.py`)
+runs on this card after two fixes - a `usage()` format-string SIGSEGV in the engine, and
+`STRATA_ARENA_PIN_GIB=none` (the pinned arena crashes on gfx8).  Config, commands and the
+measured numbers are in [docs/SERVE.md](docs/SERVE.md).
+
 ## Credits
 
 - [Strata](https://github.com/Niko1221/Strata) by Niko1221 and contributors (MIT).

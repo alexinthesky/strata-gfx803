@@ -28,6 +28,17 @@ else
   exit 1
 fi
 
+# The usage() SIGSEGV: the help text carries a literal "3%" into fprintf's format,
+# so every help/error path dies before printing its message.  See docs/SERVE.md.
+if git apply --check "$REPO/patches/0002-strata-v0.2.28-usage-percent.patch" 2>/dev/null; then
+  git apply "$REPO/patches/0002-strata-v0.2.28-usage-percent.patch"
+elif git apply --reverse --check "$REPO/patches/0002-strata-v0.2.28-usage-percent.patch" 2>/dev/null; then
+  echo "usage-percent patch already applied"
+else
+  echo "the usage-percent patch does not apply to this Strata tree (expected tag v0.2.28)" >&2
+  exit 1
+fi
+
 V=$(getent group video | cut -d: -f3)
 R=$(getent group render | cut -d: -f3)
 $DOCKER rm -f "$CONTAINER" >/dev/null 2>&1 || true
